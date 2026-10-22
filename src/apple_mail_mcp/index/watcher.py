@@ -22,7 +22,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .disk import EmlxParseError, find_mail_directory, parse_emlx
+from .disk import (
+    EmlxParseError,
+    _infer_account_mailbox,
+    find_mail_directory,
+    parse_emlx,
+)
 from .schema import (
     CLEAR_PARSE_FAILURE_SQL,
     INSERT_EMAIL_SQL,
@@ -38,13 +43,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Regex to extract account/mailbox from path
-# ~/Library/Mail/V10/[AccountUUID]/[Mailbox].mbox/.../*.emlx
-# The mailbox group is greedy so it runs to the LAST .mbox: a nested mailbox
-# is one .mbox per level (Ablage.mbox/Nebenkosten.mbox), and a non-greedy
-# group would stop at the first level and collapse every child onto its
-# outermost parent. Anchoring the tail on Data/ keeps the optional
-# per-mailbox store UUID out of the captured name.
+# Regex that gates which paths the watcher handles and extracts the
+# message ID. ~/Library/Mail/V10/[AccountUUID]/[Mailbox].mbox/.../*.emlx
+# The (account, mailbox) pair comes from disk._infer_account_mailbox, so
+# watcher and disk sync cannot disagree on a row key. The mailbox group
+# is greedy so a nested mailbox (Ablage.mbox/Nebenkosten.mbox, one .mbox
+# per level) matches up to its leaf; the optional segment before Data/
+# admits the per-mailbox store UUID.
 PATH_PATTERN = re.compile(
     r"/V\d+/([^/]+)/(.+)\.mbox/(?:[^/]+/)?Data/.*?/(\d+)(?:\.partial)?\.emlx$"
 )
@@ -244,21 +249,18 @@ class IndexWatcher:
         if not match:
             return None
 
-        account_uuid, mailbox_dir, message_id_str = match.groups()
-
         try:
-            message_id = int(message_id_str)
+            message_id = int(match.group(3))
         except ValueError:
             return None
 
-        # Use UUID as account name (more reliable than trying to map)
-        account_name = account_uuid
-        # The regex strips only the trailing .mbox; nested levels keep theirs.
-        # "Ablage.mbox/Nebenkosten" -> "Ablage/Nebenkosten"
-        mailbox_name = "/".join(
-            part[:-5] if part.endswith(".mbox") else part
-            for part in mailbox_dir.split("/")
-        )
+        # The (account, mailbox) pair is part of the row key, so derive
+        # it with the disk sync's parser rather than a second one: two
+        # parsers drifted apart before (#105). The regex only gates
+        # which paths the watcher handles. Account is the UUID (more
+        # reliable than trying to map names).
+        mail_dir = Path(str(path)[: match.start(1) - 1])
+        account_name, mailbox_name = _infer_account_mailbox(path, mail_dir)
 
         return account_name, mailbox_name, message_id
 
