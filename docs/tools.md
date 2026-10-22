@@ -144,7 +144,7 @@ Search emails with automatic FTS5 optimization. Uses the FTS5 index for fast sea
 | `scope` | `string?` | `all` | Search scope (see below) |
 | `limit` | `int?` | `20` | Max results |
 | `offset` | `int?` | `0` | Skip first N results (for pagination) |
-| `exclude_mailboxes` | `list?` | `["Drafts"]` | Mailboxes to exclude (FTS/attachment scopes only). Matched like `mailbox`; an ambiguous name excludes every match |
+| `exclude_mailboxes` | `list?` | `["Drafts"]` | Mailboxes to exclude (FTS/attachment scopes only). A name excludes every mailbox it matches — full path, folder name, and everything below either |
 | `before` | `string?` | `None` | Only return emails before this date (YYYY-MM-DD) |
 | `after` | `string?` | `None` | Only return emails after this date (YYYY-MM-DD) |
 | `highlight` | `bool?` | `False` | Highlight matching terms in results |
