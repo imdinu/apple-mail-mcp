@@ -645,6 +645,37 @@ class TestGetEmail:
     @patch("apple_mail_mcp.server._get_account_map")
     @patch("apple_mail_mcp.server._get_index_manager")
     @patch("apple_mail_mcp.server.execute_with_core_async")
+    async def test_strategy0_surfaces_ambiguous_mailbox(
+        self, mock_exec, mock_mgr, mock_acct_map
+    ):
+        """An ambiguous mailbox hint is a caller error with a copyable
+        fix (#107) — raise it instead of burying it under the JXA
+        cascade, whose Strategy 3 would scan every mailbox."""
+        from unittest.mock import AsyncMock
+
+        from apple_mail_mcp.index.mailbox_resolver import (
+            AmbiguousMailboxError,
+        )
+
+        mock_mgr.return_value.has_index.return_value = True
+        mock_mgr.return_value.find_email_path.side_effect = (
+            AmbiguousMailboxError("Ablage", ["A/Ablage", "B/Ablage"])
+        )
+        acct_map = mock_acct_map.return_value
+        acct_map.ensure_loaded = AsyncMock()
+        acct_map.name_to_uuid.return_value = None
+
+        from apple_mail_mcp.server import get_email
+
+        with pytest.raises(AmbiguousMailboxError, match='mailbox="A/Ablage"'):
+            await get_email(42, mailbox="Ablage")
+
+        mock_exec.assert_not_called()
+
+    @pytest.mark.asyncio
+    @patch("apple_mail_mcp.server._get_account_map")
+    @patch("apple_mail_mcp.server._get_index_manager")
+    @patch("apple_mail_mcp.server.execute_with_core_async")
     async def test_strategy0_cleans_stale_index_entry(
         self, mock_exec, mock_mgr, mock_acct_map
     ):
@@ -2190,6 +2221,33 @@ class TestSearchIndexHonesty:
         message = str(excinfo.value)
         assert "index.db" in message
         assert "readable" in message
+
+    @pytest.mark.asyncio
+    async def test_ambiguous_mailbox_surfaces_verbatim(self):
+        """The copyable candidates reach the caller unwrapped (#107):
+        it is a bad argument, not a broken index — no rebuild advice."""
+        from apple_mail_mcp.index.mailbox_resolver import (
+            AmbiguousMailboxError,
+        )
+
+        manager = self._manager(has_index=True)
+        error = AmbiguousMailboxError("Ablage", ["A/Ablage", "B/Ablage"])
+        manager.search.side_effect = error
+
+        with (
+            patch("apple_mail_mcp.server._get_index_manager") as mock_get,
+            patch("apple_mail_mcp.server._get_account_map") as mock_map,
+        ):
+            mock_get.return_value = manager
+            mock_map.return_value = self._account_map()
+
+            from apple_mail_mcp.server import search
+
+            with pytest.raises(AmbiguousMailboxError) as excinfo:
+                await search("renewal", mailbox="Ablage")
+
+        assert excinfo.value is error
+        assert "rebuild" not in str(excinfo.value)
 
     @pytest.mark.asyncio
     async def test_other_index_errors_keep_the_rebuild_advice(self):
