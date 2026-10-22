@@ -596,3 +596,122 @@ class TestSearchFtsHighlight:
         page = search_fts_highlight(fts_db, "budget", limit=1, offset=1)
         assert len(page) == 1
         assert "**" in page[0].subject or "**" in page[0].content_snippet
+
+@pytest.fixture
+def nested_db():
+    """Index holding full mailbox paths, as the fixed parser stores them."""
+    import unicodedata
+
+    from apple_mail_mcp.index.schema import create_connection, get_schema_sql
+
+    conn = create_connection(":memory:")
+    conn.executescript(get_schema_sql())
+    rows = [
+        (1, "acct-1", "INBOX", "budget inbox"),
+        (2, "acct-1", "INBOX/Junk", "budget junk"),
+        (3, "acct-1", "Ablage/Nebenkosten", "budget nebenkosten"),
+        (4, "acct-1", "Archive/Steuer", "budget steuer archive"),
+        (5, "acct-1", "Projekte/Steuer", "budget steuer projekte"),
+        (6, "acct-1", "[Gmail]/All Mail", "budget allmail"),
+        (7, "acct-1", "[Gmail]/Spam", "budget spam"),
+        (8, "acct-1", unicodedata.normalize("NFD", "Gelöscht"), "budget nfd"),
+    ]
+    for msg_id, acct, mbox, subject in rows:
+        conn.execute(
+            "INSERT INTO emails (message_id, account, mailbox, subject, "
+            "sender, content, date_received, attachment_count) "
+            "VALUES (?, ?, ?, ?, 'a@b.com', 'budget', '2026-01-01', 1)",
+            (msg_id, acct, mbox, subject),
+        )
+        conn.execute(
+            "INSERT INTO attachments (email_rowid, filename) "
+            "VALUES (last_insert_rowid(), 'budget.pdf')"
+        )
+    conn.commit()
+    yield conn
+    conn.close()
+
+
+class TestNestedMailboxFilter:
+    """Mailbox filters resolve against full stored paths (#105, #107)."""
+
+    def _ids(self, results):
+        return sorted(r.id for r in results)
+
+    def test_full_path(self, nested_db):
+        hits = search_fts(nested_db, "budget", mailbox="Ablage/Nebenkosten")
+        assert self._ids(hits) == [3]
+
+    def test_leaf_resolves_to_nested_path(self, nested_db):
+        hits = search_fts(nested_db, "budget", mailbox="Nebenkosten")
+        assert self._ids(hits) == [3]
+        assert hits[0].mailbox == "Ablage/Nebenkosten"
+
+    def test_parent_without_own_mail_searches_subtree(self, nested_db):
+        """search(mailbox="[Gmail]") kept working across the fix."""
+        hits = search_fts(nested_db, "budget", mailbox="[Gmail]")
+        assert self._ids(hits) == [6, 7]
+
+    def test_exact_inbox_does_not_include_children(self, nested_db):
+        hits = search_fts(nested_db, "budget", mailbox="inbox")
+        assert self._ids(hits) == [1]
+
+    def test_ambiguous_leaf_raises(self, nested_db):
+        from apple_mail_mcp.index.mailbox_resolver import (
+            AmbiguousMailboxError,
+        )
+
+        with pytest.raises(AmbiguousMailboxError) as exc:
+            search_fts(nested_db, "budget", mailbox="Steuer")
+        assert 'mailbox="Archive/Steuer"' in str(exc.value)
+        assert 'mailbox="Projekte/Steuer"' in str(exc.value)
+
+    def test_nfc_query_matches_nfd_mailbox(self, nested_db):
+        import unicodedata
+
+        nfc = unicodedata.normalize("NFC", "Gelöscht")
+        assert self._ids(search_fts(nested_db, "budget", mailbox=nfc)) == [8]
+
+    def test_unknown_mailbox_returns_nothing(self, nested_db):
+        assert search_fts(nested_db, "budget", mailbox="Nonexistent") == []
+
+    def test_exclude_subtree(self, nested_db):
+        hits = search_fts(
+            nested_db, "budget", limit=20, exclude_mailboxes=["[Gmail]"]
+        )
+        assert self._ids(hits) == [1, 2, 3, 4, 5, 8]
+
+    def test_exclude_unions_ambiguous_leaf(self, nested_db):
+        hits = search_fts(
+            nested_db, "budget", limit=20, exclude_mailboxes=["Steuer"]
+        )
+        assert self._ids(hits) == [1, 2, 3, 6, 7, 8]
+
+    def test_exclude_unknown_mailbox_is_noop(self, nested_db):
+        hits = search_fts(
+            nested_db, "budget", limit=20, exclude_mailboxes=["Nonexistent"]
+        )
+        assert len(hits) == 8
+
+    def test_highlight(self, nested_db):
+        hits = search_fts_highlight(nested_db, "budget", mailbox="[Gmail]")
+        assert self._ids(hits) == [6, 7]
+
+    def test_count(self, nested_db):
+        assert count_matches(nested_db, "budget", mailbox="[Gmail]") == 2
+        assert count_matches(nested_db, "budget", mailbox="Nebenkosten") == 1
+
+    def test_attachments(self, nested_db):
+        rows = search_attachments(nested_db, "budget", mailbox="Nebenkosten")
+        assert [r["message_id"] for r in rows] == [3]
+        rows = search_attachments(
+            nested_db, "budget", limit=20, exclude_mailboxes=["[Gmail]"]
+        )
+        assert sorted(r["message_id"] for r in rows) == [1, 2, 3, 4, 5, 8]
+
+    def test_account_scope(self, nested_db):
+        """Candidates come from the filtered account only."""
+        assert (
+            search_fts(nested_db, "budget", account="acct-2", mailbox="Steuer")
+            == []
+        )
