@@ -298,7 +298,7 @@ Server startup / apple-mail-mcp index
   → Calculate diff:
       NEW:     on disk, not in DB → parse_emlx() → INSERT
       DELETED: in DB, not on disk → DELETE from DB
-      MOVED:   same ID, different path → UPDATE emlx_path
+      MOVED:   same ID, different path → parse_emlx() → REPLACE
 ```
 
 This is **12x faster** than the old JXA-based sync (which timed out at 60s for large mailboxes) because filesystem walking (`os.scandir` / `Path.rglob`) is a local kernel operation — no IPC to Mail.app needed.

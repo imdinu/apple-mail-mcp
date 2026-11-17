@@ -102,7 +102,7 @@ Server startup
         → Calculate diff: NEW, DELETED, MOVED
           → NEW: parse_emlx() → INSERT
           → DELETED: DELETE from DB
-          → MOVED: UPDATE emlx_path
+          → MOVED: parse_emlx() → REPLACE
 ```
 
 ### FTS5 Search Path

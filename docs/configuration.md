@@ -133,25 +133,37 @@ apple-mail-mcp serve
 
 ## Single index writer
 
-Only one server process syncs and watches the index at a time. On
-startup, each `serve` instance tries to take an advisory lock on
-`index.db.lock` next to the database. The winner runs the background
-sync (and the file watcher with `--watch`); any other instance runs
-**index-passive** — searches and mail actions work normally, but it
-leaves index writes to the winner. This makes it safe for MCP clients
-that spawn multiple server instances (Claude Desktop starts every
-configured server twice).
+Only one process writes the index at a time. On startup, each `serve`
+instance tries to take an advisory lock on `index.db.lock` next to the
+database. The winner runs the background sync (and the file watcher
+with `--watch`); any other instance runs **index-passive** — searches
+and mail actions work normally, but it leaves index writes to the
+winner. This makes it safe for MCP clients that spawn multiple server
+instances (Claude Desktop starts every configured server twice).
+
+A process holds the lock only while it is the one writing:
+
+| Server | Lock |
+|--------|------|
+| `--watch`, sync succeeded | Held while the file watcher runs |
+| No `--watch` | Released as soon as the startup sync finishes |
+| Sync could not read `~/Library/Mail` (no Full Disk Access) | Released at once; this instance stops trying, since a grant only reaches a restarted process |
+| No index built yet | Never taken; the server picks the index up within one retry interval of it being built |
 
 A passive instance retries the lock every `lock_retry_seconds`
-(default 180) and takes over automatically if the writer exits — the
-lock is released by the kernel even on a crash, so no cleanup is ever
-needed.
+(default 180) and takes over when it frees — the kernel releases it
+even on a crash, so no cleanup is ever needed.
 
-`apple-mail-mcp index` and `apple-mail-mcp rebuild` need the same lock.
-If a running server holds it, they wait briefly and then exit with an
-error — stop the server, run the command, then start the server again.
-(A server left running in passive mode picks the lock back up within
-one retry interval of the command finishing.)
+`apple-mail-mcp sync`, `index` and `rebuild` need the same lock. If a
+`--watch` server holds it, they wait up to 30 seconds, then exit with
+status 1 and name the holding process. `apple-mail-mcp status` shows
+the current writer:
+
+```
+Writer:       pid 69163 (since 2026-11-17 16:59:08)
+```
+
+Stop that process, run the command, then start the server again.
 
 Note that this is unrelated to read-only mode: `read_only` restricts
 what MCP tools may do to your mail; index-passive only concerns which
@@ -246,7 +258,8 @@ apple-mail-mcp serve -r     # Run in read-only mode
 apple-mail-mcp --watch      # Run with real-time index updates
 apple-mail-mcp init         # Write a config.toml template
 apple-mail-mcp index        # Build search index from disk
-apple-mail-mcp status       # Show index statistics
+apple-mail-mcp sync         # Apply what changed since the last sync
+apple-mail-mcp status       # Show index statistics and the index writer
 apple-mail-mcp rebuild      # Force rebuild index
 apple-mail-mcp search       # Search emails (JSON output)
 apple-mail-mcp read         # Read a single email (JSON output)

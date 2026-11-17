@@ -161,7 +161,7 @@ Every time the server starts, it runs a fast **state reconciliation** against th
 3. Calculate diff:
    - NEW:     on disk, not in DB → parse & insert
    - DELETED: in DB, not on disk → remove from DB
-   - MOVED:   same ID, different path → update path
+   - MOVED:   same ID, different path → re-read the file
 ```
 
 This takes **<5s** even for 20,000+ emails (vs. 60s+ timeout with the old JXA-based sync).
@@ -178,7 +178,7 @@ The file watcher monitors `~/Library/Mail/V10/` for:
 
 - New `.emlx` files → parse and insert into index
 - Deleted `.emlx` files → remove from index
-- Moved `.emlx` files → update path in index
+- Renamed `.emlx` files (`NNN.partial.emlx` → `NNN.emlx` once Mail has downloaded the whole message) → re-read into the index
 
 ## Date-Range Filtering
 

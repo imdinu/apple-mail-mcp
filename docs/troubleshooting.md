@@ -38,9 +38,25 @@ Common issues and their solutions.
     Good: "quarterly budget"
     ```
 
-3. **Index is stale.** Check with `apple-mail-mcp status`. If the index is old, run `apple-mail-mcp rebuild` or start the server with `--watch` for real-time updates.
+3. **Index is stale.** Check with `apple-mail-mcp status`. If the index is old, run `apple-mail-mcp sync` or start the server with `--watch` for real-time updates. See [Index Not Updating](#index-not-updating) if it stays old.
 
 4. **Mailbox excluded.** By default, `Drafts` is excluded from indexing. Check `APPLE_MAIL_INDEX_EXCLUDE_MAILBOXES` (env) or `[index] exclude_mailboxes` in `~/.apple-mail-mcp/config.toml`.
+
+## Index Not Updating
+
+**Symptom:** New mail shows up in `get_emails()` but not in `search()`, and `apple-mail-mcp status` reports a `Last sync` that is hours or days old.
+
+`get_emails()` and `get_email()` read Mail's own data live. `search()` reads the index, which only moves when a process that can read `~/Library/Mail` syncs it.
+
+Run `apple-mail-mcp status` from your terminal and read the last lines:
+
+| `status` shows | Meaning | Fix |
+|----------------|---------|-----|
+| `Writer: none` and an old `Last sync` | No running server can sync. Each one either lacks Full Disk Access or runs without `--watch`. | Run `apple-mail-mcp sync` from a terminal with Full Disk Access, or grant Full Disk Access to the app that launches the server and restart it. |
+| `Writer: pid N` and an old `Last sync` | Process N holds the writer lock without syncing. | Stop process N, then run `apple-mail-mcp sync`. |
+| `Mail store: not readable from this terminal` | This terminal lacks Full Disk Access, so `sync`, `index` and `rebuild` cannot run here. | Grant Full Disk Access to the terminal app and restart it. |
+
+A server started inside `tmux` or `screen` can lack the Full Disk Access its terminal window has, because macOS may attribute file access to the multiplexer's own server process. Run `apple-mail-mcp status` inside the multiplexer: if it reports the Mail store as not readable, grant Full Disk Access to the multiplexer binary and restart it, or run `apple-mail-mcp sync` on a schedule from a process that has access.
 
 ## Startup Timeout (v0.1.5 and earlier)
 
