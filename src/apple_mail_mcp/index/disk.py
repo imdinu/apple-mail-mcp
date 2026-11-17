@@ -35,7 +35,7 @@ import re
 import warnings
 from dataclasses import dataclass, field
 from email.errors import HeaderParseError
-from email.header import decode_header, make_header
+from email.header import Header, decode_header, make_header
 from email.utils import getaddresses
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -98,50 +98,89 @@ def _decode_header_parts(parts: list[tuple[object, object]]) -> list[str]:
 
 
 def _decode_encoded_words(text: str) -> str:
-    """Decode RFC 2047 encoded words, keeping everything else verbatim.
+    """Decode RFC 2047 encoded words inside already-decoded text.
 
-    :func:`email.header.decode_header` returns the unencoded part of a
-    header as ASCII with every non-ASCII character replaced by an escape
-    sequence, which loses the original text.  Splitting the header here
-    keeps the unencoded text as it is and decodes only the encoded words.
+    For headers that carry raw 8-bit bytes next to an encoded word:
+    :func:`email.header.decode_header` escapes the non-ASCII part of
+    such a string, so the words are split out here and everything else
+    is kept verbatim. Whitespace between two adjacent encoded words is
+    dropped (RFC 2047 section 6.2), and adjacent words in the same
+    charset are joined before decoding so a character split across two
+    words survives.
     """
     if "=?" not in text:
         return text
     out: list[str] = []
+    pending = bytearray()
+    pending_charset = ""
+    prev_encoded = False
     last = 0
+
+    def flush() -> None:
+        if pending:
+            out.append(_decode_bytes(bytes(pending), pending_charset))
+            pending.clear()
+
     for match in _ENCODED_WORD.finditer(text):
-        out.append(text[last : match.start()])
-        charset = match.group(1)
-        encoding = match.group(2)
+        gap = text[last : match.start()]
+        last = match.end()
+        charset = match.group(1).lower()
         payload = match.group(3)
         try:
-            if encoding.lower() == "b":
-                data = base64.b64decode(payload)
+            if match.group(2).lower() == "b":
+                # Tolerate missing padding, reject anything else.
+                padded = payload + "=" * (-len(payload) % 4)
+                data = base64.b64decode(padded, validate=True)
             else:
                 data = quopri.decodestring(payload.replace("_", " "))
         except (ValueError, binascii.Error):
+            flush()
+            out.append(gap)
             out.append(match.group(0))
-            last = match.end()
+            prev_encoded = False
             continue
-        out.append(_decode_bytes(data, charset))
-        last = match.end()
+        joins_previous = prev_encoded and not gap.strip()
+        if not (joins_previous and charset == pending_charset):
+            flush()
+            if not joins_previous:
+                out.append(gap)
+            pending_charset = charset
+        pending += data
+        prev_encoded = True
+    flush()
     out.append(text[last:])
     return "".join(out)
 
 
-def _decode_header_text(raw: object) -> str:
-    """Decode a mail header into text without losing non-ASCII bytes.
+def _header_text(value: object) -> str:
+    """Return a header value as text, or "" when the header is absent.
 
-    A header may mix raw bytes with an encoded-word part.  The
-    encoded-word is only recognised as such once the bytes are decoded,
-    so the decoded text is scanned for encoded words afterwards.
+    A header with raw 8-bit bytes arrives as an
+    :class:`email.header.Header` under the compat32 policy; its bytes
+    are decoded as UTF-8 rather than through ``str()``, which renders
+    each non-ASCII byte as U+FFFD. Encoded words are left as they are.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, Header):
+        return "".join(_decode_header_parts(decode_header(value)))
+    return str(value)
+
+
+def _decode_header_text(raw: object) -> str:
+    """Decode a mail header into display text.
+
+    Pure-ASCII text goes through the stdlib RFC 2047 decoder. Text that
+    carries non-ASCII characters outside an encoded word (raw 8-bit
+    bytes in the header) is decoded as UTF-8 and scanned for encoded
+    words afterwards, because the stdlib decoder escapes that text.
     """
     if isinstance(raw, bytes):
         text = raw.decode("utf-8", errors="replace")
-    elif isinstance(raw, str):
-        text = raw
     else:
-        text = "".join(_decode_header_parts(decode_header(raw)))  # type: ignore[arg-type]
+        text = _header_text(raw)
+    if text.isascii():
+        return str(make_header(decode_header(text)))
     return _decode_encoded_words(text)
 
 
@@ -242,11 +281,12 @@ def _read_recipients(
     that fails to decode is kept raw rather than dropping the message.
     """
     recipients = []
-    for name, address in getaddresses(msg.get_all(header, [])):
+    values = [_header_text(v) for v in msg.get_all(header, [])]
+    for name, address in getaddresses(values):
         if not address:
             continue
         try:
-            name = str(make_header(decode_header(name)))
+            name = _decode_header_text(name)
         except (UnicodeDecodeError, LookupError, HeaderParseError):
             pass
         recipients.append({"name": name, "address": address})
@@ -274,14 +314,6 @@ class EmlxParseError(Exception):
         # ``raise … from`` sets this too; set it here so an instance
         # built directly (tests, other callers) carries its cause.
         self.__cause__ = cause
-
-
-# Header values can be ``email.header.Header`` objects when the raw
-# header carries undecodable bytes (surrogateescape under the compat32
-# policy). Every stdlib parser downstream expects ``str``.
-def _header_text(value: object) -> str:
-    """Return a header value as text, or "" when the header is absent."""
-    return "" if value is None else str(value)
 
 
 def find_mail_directory() -> Path:

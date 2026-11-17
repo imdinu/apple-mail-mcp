@@ -2091,3 +2091,78 @@ class TestHeaderDecoding:
         assert result is not None
         assert "José García" in result.sender
         assert "�" not in result.sender
+
+
+class TestHeaderDecodingFoldedWords:
+    """Encoded words follow RFC 2047 whether or not raw bytes are present."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "=?UTF-8?Q?Caf=C3=A9?= =?UTF-8?Q?_Owner?=",
+            "=?UTF-8?B?w4dvayB1enVuIGJpciBiYcWfbMSxayBvbGR1xJ91bmRh?=\n"
+            " =?UTF-8?B?IGLDtmzDvG7DvHI=?=",
+            "=?UTF-8?B?5pel5pys?= =?UTF-8?B?6Kqe?=",
+            # A multi-byte character split across two words.
+            "=?UTF-8?B?44GC44GE44GG44GI4w==?= =?UTF-8?B?gYo=?=",
+            "Re: =?iso-8859-1?q?J=F6rg?= wrote",
+        ],
+    )
+    def test_ascii_header_matches_stdlib(self, tmp_path: Path, raw: str):
+        from email.header import decode_header, make_header
+
+        mime = f"From: s@example.com\nSubject: {raw}\n\nbody\n".encode()
+        result = parse_emlx(_write_emlx(tmp_path, mime))
+        assert result is not None
+        unfolded = raw.replace("\n", "")
+        assert result.subject == str(make_header(decode_header(unfolded)))
+        assert "�" not in result.subject
+
+    def test_raw_bytes_before_folded_words(self, tmp_path: Path):
+        mime = (
+            b"From: s@example.com\n"
+            b"Subject: \xf0\x9f\x9a\xa8 =?UTF-8?B?5pel5pys?=\n"
+            b" =?UTF-8?B?6Kqe?= done\n"
+            b"\nbody\n"
+        )
+        result = parse_emlx(_write_emlx(tmp_path, mime))
+        assert result is not None
+        assert result.subject == "\U0001f6a8 日本語 done"
+
+    def test_raw_bytes_with_split_character(self, tmp_path: Path):
+        mime = (
+            b"From: s@example.com\n"
+            b"Subject: \xc3\xa9 =?UTF-8?B?44GC44GE44GG44GI4w==?="
+            b" =?UTF-8?B?gYo=?=\n"
+            b"\nbody\n"
+        )
+        result = parse_emlx(_write_emlx(tmp_path, mime))
+        assert result is not None
+        assert result.subject == "é あいうえお"
+
+    def test_raw_bytes_keep_undecodable_word(self, tmp_path: Path):
+        mime = (
+            b"From: s@example.com\n"
+            b"Subject: \xc3\xa9 =?UTF-8?B?!!!?= tail\n"
+            b"\nbody\n"
+        )
+        result = parse_emlx(_write_emlx(tmp_path, mime))
+        assert result is not None
+        assert result.subject == "é =?UTF-8?B?!!!?= tail"
+
+    def test_8bit_recipient_name_is_decoded_as_utf8(self, tmp_path: Path):
+        mime = (
+            b"From: s@example.com\n"
+            b"To: Jos\xc3\xa9 Garc\xc3\xada <jose@example.com>,"
+            b' "M\xc3\xbcller, J" <jm@example.de>\n'
+            b"Cc: =?UTF-8?Q?Caf=C3=A9?= <cafe@example.fr>\n"
+            b"Subject: Plain\n"
+            b"\nbody\n"
+        )
+        result = parse_emlx(_write_emlx(tmp_path, mime))
+        assert result is not None
+        assert result.to == [
+            {"name": "José García", "address": "jose@example.com"},
+            {"name": "Müller, J", "address": "jm@example.de"},
+        ]
+        assert result.cc == [{"name": "Café", "address": "cafe@example.fr"}]
