@@ -152,7 +152,7 @@ def _reconcile(
     temp table to detect:
     - NEW: on disk, not in DB → parse & insert
     - DELETED: in DB, not on disk → remove from DB
-    - MOVED: same ID, different path → update path
+    - MOVED: same ID, different path → re-read the file
 
     Memory: streams disk entries directly into a TEMP table rather than
     materializing the full inventory in a Python dict. SQLite handles
@@ -410,22 +410,58 @@ def _reconcile(
 
         processed += 1
 
-    # Process MOVED emails (update path)
+    # Process MOVED emails. The same message has a new file: Mail
+    # renames NNN.partial.emlx to NNN.emlx once it has downloaded the
+    # rest of the message, so the content may have changed with the
+    # name. Re-read it; the REPLACE drops the old row and its
+    # attachment rows with it. If the new file does not parse, keep the
+    # indexed content and just follow the path.
     for row in moved_rows:
         account = row["account"]
         mailbox = row["mailbox"]
         msg_id = row["message_id"]
         new_path = row["emlx_path"]
+
         try:
-            conn.execute(
-                "UPDATE emails SET emlx_path = ? WHERE account = ? "
-                "AND mailbox = ? AND message_id = ?",
-                (new_path, account, mailbox, msg_id),
-            )
+            parsed = parse_emlx(Path(new_path))
+        except Exception as e:
+            logger.debug("Failed to parse moved %s: %s", new_path, e)
+            errors += 1
+            _record_parse_failure(conn, new_path, account, mailbox, e)
+            parsed = None
+
+        try:
+            if parsed:
+                attachments = parsed.attachments or []
+                cursor = conn.execute(
+                    INSERT_EMAIL_SQL,
+                    email_to_row(
+                        {
+                            "id": parsed.id,
+                            "subject": parsed.subject,
+                            "sender": parsed.sender,
+                            "content": parsed.content,
+                            "date_received": parsed.date_received,
+                        },
+                        account,
+                        mailbox,
+                        new_path,
+                        attachment_count=len(attachments),
+                    ),
+                )
+                if attachments and cursor.lastrowid is not None:
+                    insert_attachments(conn, cursor.lastrowid, attachments)
+                conn.execute(CLEAR_PARSE_FAILURE_SQL, (new_path,))
+            else:
+                conn.execute(
+                    "UPDATE emails SET emlx_path = ? WHERE account = ? "
+                    "AND mailbox = ? AND message_id = ?",
+                    (new_path, account, mailbox, msg_id),
+                )
             moved += 1
         except sqlite3.Error as e:
             logger.debug(
-                "Failed to update path for (%s, %s, %s): %s",
+                "Failed to update moved (%s, %s, %s): %s",
                 account,
                 mailbox,
                 msg_id,

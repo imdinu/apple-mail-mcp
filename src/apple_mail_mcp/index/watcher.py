@@ -93,9 +93,7 @@ class IndexWatcher:
         self._pending_adds: dict[
             tuple[str, str, int], Path
         ] = {}  # (acc, mb, id) -> path
-        self._pending_deletes: set[tuple[str, str, int]] = (
-            set()
-        )  # (acc, mb, id)
+        self._pending_deletes: dict[tuple[str, str, int], Path] = {}
         self._pending_lock = threading.Lock()
 
         # Persistent connection for the watcher thread
@@ -213,10 +211,15 @@ class IndexWatcher:
 
                     if change_type == Change.added:
                         self._pending_adds[key] = path
-                        self._pending_deletes.discard(key)
+                        self._pending_deletes.pop(key, None)
                     elif change_type == Change.deleted:
-                        self._pending_deletes.add(key)
-                        self._pending_adds.pop(key, None)
+                        # A rename (NNN.partial.emlx → NNN.emlx) is a
+                        # delete and an add for the same key, in no
+                        # guaranteed order. A delete of a different
+                        # file must not cancel the add.
+                        if self._pending_adds.get(key, path) == path:
+                            self._pending_deletes[key] = path
+                            self._pending_adds.pop(key, None)
                     elif change_type == Change.modified:
                         # Treat as add (re-index)
                         self._pending_adds[key] = path
@@ -252,9 +255,18 @@ class IndexWatcher:
         """Process pending adds and deletes."""
         with self._pending_lock:
             adds = dict(self._pending_adds)
-            deletes = set(self._pending_deletes)
+            deletes = dict(self._pending_deletes)
             self._pending_adds.clear()
             self._pending_deletes.clear()
+
+        # The other half of a rename can land in an earlier or later
+        # batch. If the message still has a file under its other name,
+        # it was renamed, not deleted: re-read it instead.
+        for key, path in list(deletes.items()):
+            sibling = _sibling_emlx(path)
+            if sibling.is_file():
+                del deletes[key]
+                adds.setdefault(key, sibling)
 
         if not adds and not deletes:
             return
@@ -438,6 +450,18 @@ class IndexWatcher:
             logger.debug(
                 "Processed: +%d -%d emails", added_count, deleted_count
             )
+
+
+def _sibling_emlx(path: Path) -> Path:
+    """The same message's file under its other name.
+
+    Mail keeps a partially downloaded message as ``NNN.partial.emlx``
+    and renames it to ``NNN.emlx`` once the rest arrives.
+    """
+    name = path.name
+    if name.endswith(".partial.emlx"):
+        return path.with_name(name[: -len(".partial.emlx")] + ".emlx")
+    return path.with_name(name[: -len(".emlx")] + ".partial.emlx")
 
 
 def create_watcher(

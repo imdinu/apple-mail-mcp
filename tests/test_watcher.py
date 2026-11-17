@@ -32,7 +32,7 @@ class TestProcessPendingResilience:
         watcher.db_path = str(db_path)
         watcher._conn = None
         watcher._pending_adds = {}
-        watcher._pending_deletes = set()
+        watcher._pending_deletes = {}
         import threading
 
         watcher._pending_lock = threading.Lock()
@@ -117,7 +117,9 @@ class TestProcessPendingResilience:
         conn.close()
 
         watcher = self._make_watcher(db_path)
-        watcher._pending_deletes = {("acct", "INBOX", 1)}
+        watcher._pending_deletes = {
+            ("acct", "INBOX", 1): Path("/fake/1.emlx"),
+        }
         watcher._pending_adds = {
             ("acct", "INBOX", 2): Path("/fake/2.emlx"),
         }
@@ -230,7 +232,7 @@ class TestPendingLimits:
         watcher.db_path = str(db_path)
         watcher._conn = None
         watcher._pending_adds = {}
-        watcher._pending_deletes = set()
+        watcher._pending_deletes = {}
         import threading
 
         watcher._pending_lock = threading.Lock()
@@ -331,7 +333,7 @@ class TestEmlxParseErrorHandling:
         watcher.db_path = str(db_path)
         watcher._conn = None
         watcher._pending_adds = {}
-        watcher._pending_deletes = set()
+        watcher._pending_deletes = {}
         watcher._pending_lock = threading.Lock()
         watcher._stop_event = threading.Event()
         watcher._mail_dir = None
@@ -466,3 +468,114 @@ class TestEmlxParseErrorHandling:
 
         assert self._email_count(db_path) == 1
         assert self._dlq(db_path) == []
+
+
+class TestRename:
+    """Mail renames NNN.partial.emlx to NNN.emlx when the rest of a
+    message arrives. The message must stay in the index and be re-read,
+    whichever order the two file events come in."""
+
+    KEY = ("acct", "INBOX", 7)
+
+    @pytest.fixture
+    def setup(self, tmp_path: Path):
+        db_path = tmp_path / "index.db"
+        conn = create_connection(db_path)
+        conn.executescript(get_schema_sql())
+        conn.commit()
+        conn.close()
+
+        messages = tmp_path / "V10" / "acct" / "INBOX.mbox" / "Data" / "Messages"
+        messages.mkdir(parents=True)
+
+        import threading
+
+        watcher = IndexWatcher.__new__(IndexWatcher)
+        watcher.db_path = str(db_path)
+        watcher._conn = None
+        watcher._pending_adds = {}
+        watcher._pending_deletes = {}
+        watcher._pending_lock = threading.Lock()
+        watcher._stop_event = threading.Event()
+        watcher._mail_dir = None
+        watcher._thread = None
+        watcher.on_update = None
+        watcher.debounce_ms = 500
+        watcher._exclude_account_uuids = set()
+        return watcher, db_path, messages
+
+    @staticmethod
+    def _write(path: Path, subject: str, attachment: bool) -> Path:
+        if attachment:
+            mime = (
+                f"From: a@example.com\nSubject: {subject}\n"
+                'Content-Type: multipart/mixed; boundary="B"\n\n'
+                "--B\nContent-Type: text/plain\n\nbody\n"
+                '--B\nContent-Type: application/pdf; name="r.pdf"\n'
+                'Content-Disposition: attachment; filename="r.pdf"\n'
+                "Content-Transfer-Encoding: base64\n\nQUJD\n--B--\n"
+            ).encode()
+        else:
+            mime = f"From: a@example.com\nSubject: {subject}\n\nbody\n".encode()
+        path.write_bytes(f"{len(mime)}\n".encode() + mime)
+        return path
+
+    @staticmethod
+    def _rows(db_path: Path):
+        conn = sqlite3.connect(db_path)
+        try:
+            return conn.execute(
+                "SELECT e.subject, e.emlx_path, e.attachment_count, "
+                "(SELECT COUNT(*) FROM attachments a "
+                " WHERE a.email_rowid = e.rowid) FROM emails e"
+            ).fetchall()
+        finally:
+            conn.close()
+
+    def _index_partial(self, watcher, messages) -> Path:
+        partial = self._write(messages / "7.partial.emlx", "partial", False)
+        watcher._pending_adds = {self.KEY: partial}
+        watcher._process_pending()
+        return partial
+
+    def _rename(self, partial: Path) -> Path:
+        partial.unlink()
+        return self._write(partial.with_name("7.emlx"), "full", True)
+
+    def test_delete_in_a_later_batch_keeps_the_message(self, setup):
+        watcher, db_path, messages = setup
+        partial = self._index_partial(watcher, messages)
+        full = self._rename(partial)
+
+        watcher._pending_adds = {self.KEY: full}
+        watcher._process_pending()
+        watcher._pending_deletes = {self.KEY: partial}
+        watcher._process_pending()
+
+        assert self._rows(db_path) == [("full", str(full), 1, 1)]
+
+    def test_delete_in_an_earlier_batch_keeps_the_message(self, setup):
+        watcher, db_path, messages = setup
+        partial = self._index_partial(watcher, messages)
+        full = self._rename(partial)
+
+        watcher._pending_deletes = {self.KEY: partial}
+        watcher._process_pending()
+
+        assert self._rows(db_path) == [("full", str(full), 1, 1)]
+
+    def test_real_delete_still_removes_the_message(self, setup):
+        watcher, db_path, messages = setup
+        partial = self._index_partial(watcher, messages)
+        partial.unlink()
+
+        watcher._pending_deletes = {self.KEY: partial}
+        watcher._process_pending()
+
+        assert self._rows(db_path) == []
+
+    def test_sibling_path(self):
+        from apple_mail_mcp.index.watcher import _sibling_emlx
+
+        assert _sibling_emlx(Path("/m/7.partial.emlx")) == Path("/m/7.emlx")
+        assert _sibling_emlx(Path("/m/7.emlx")) == Path("/m/7.partial.emlx")

@@ -260,6 +260,81 @@ class TestSyncFromDisk:
         )
         assert str(new_path) in cursor.fetchone()[0]
 
+    def test_moved_email_is_reread(
+        self, sync_db: sqlite3.Connection, mail_dir: Path
+    ):
+        """A renamed file (NNN.partial.emlx → NNN.emlx) is parsed again:
+        the row takes the new content and the old attachment rows go."""
+        sync_db.execute("PRAGMA foreign_keys=ON")
+        mbox = mail_dir / "acc1" / "INBOX.mbox" / "Data" / "Messages"
+        mbox.mkdir(parents=True)
+        mime = (
+            b"From: a@example.com\nSubject: Full message\n"
+            b'Content-Type: multipart/mixed; boundary="B"\n\n'
+            b"--B\nContent-Type: text/plain\n\nfull body\n"
+            b'--B\nContent-Type: application/pdf; name="new.pdf"\n'
+            b'Content-Disposition: attachment; filename="new.pdf"\n'
+            b"Content-Transfer-Encoding: base64\n\nQUJD\n--B--\n"
+        )
+        new_path = mbox / "2002.emlx"
+        new_path.write_bytes(f"{len(mime)}\n".encode() + mime)
+
+        old_path = str(mbox / "2002.partial.emlx")
+        cursor = sync_db.execute(
+            """INSERT INTO emails
+               (message_id, account, mailbox, subject, content, emlx_path,
+                attachment_count)
+               VALUES (2002, 'acc1', 'INBOX', 'Partial', 'old body', ?, 1)""",
+            (old_path,),
+        )
+        sync_db.execute(
+            "INSERT INTO attachments (email_rowid, filename) VALUES (?, ?)",
+            (cursor.lastrowid, "stale.bin"),
+        )
+        sync_db.commit()
+
+        result = sync_from_disk(sync_db, mail_dir)
+        assert (result.added, result.deleted, result.moved) == (0, 0, 1)
+
+        row = sync_db.execute(
+            "SELECT rowid, subject, content, emlx_path, attachment_count "
+            "FROM emails WHERE message_id = 2002"
+        ).fetchone()
+        assert row["subject"] == "Full message"
+        assert "full body" in row["content"]
+        assert row["emlx_path"] == str(new_path)
+        assert row["attachment_count"] == 1
+        names = [
+            r[0]
+            for r in sync_db.execute("SELECT filename FROM attachments")
+        ]
+        assert names == ["new.pdf"]
+        hits = sync_db.execute(
+            "SELECT COUNT(*) FROM emails_fts WHERE emails_fts MATCH 'full'"
+        ).fetchone()[0]
+        assert hits == 1
+
+    def test_moved_email_that_no_longer_parses_keeps_its_content(
+        self, sync_db: sqlite3.Connection, mail_dir: Path
+    ):
+        mbox = mail_dir / "acc1" / "INBOX.mbox" / "Data" / "Messages"
+        mbox.mkdir(parents=True)
+        new_path = mbox / "2003.emlx"
+        new_path.write_bytes(b"not-a-byte-count\ngarbage")
+        sync_db.execute(
+            """INSERT INTO emails
+               (message_id, account, mailbox, subject, emlx_path)
+               VALUES (2003, 'acc1', 'INBOX', 'Kept', '/old/2003.partial.emlx')"""
+        )
+        sync_db.commit()
+
+        result = sync_from_disk(sync_db, mail_dir)
+        assert result.moved == 1
+        row = sync_db.execute(
+            "SELECT subject, emlx_path FROM emails WHERE message_id = 2003"
+        ).fetchone()
+        assert (row["subject"], row["emlx_path"]) == ("Kept", str(new_path))
+
     def test_sync_sorts_new_by_mtime(
         self, sync_db: sqlite3.Connection, mail_dir: Path
     ):
