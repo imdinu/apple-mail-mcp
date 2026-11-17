@@ -95,16 +95,21 @@ def _index_writer_retry_loop(
     manager: "IndexManager",
     on_promote: Callable[[], None],
     interval: float,
+    ready: Callable[[], bool] = lambda: True,
 ) -> None:
     """Retry the index writer lock until this instance wins it (#106).
 
     Runs in a daemon thread on index-passive server instances. The
-    kernel releases flock when the writer exits, so a survivor promotes
-    within one interval: it flips ``index_writer`` and runs the same
-    sync-then-watch path a winning startup would have.
+    lock frees when the writer exits or stands down, so a survivor
+    promotes within one interval: it flips ``index_writer`` and runs
+    the same sync-then-watch path a winning startup would have.
+    ``ready`` gates the attempt — an instance with no index to write
+    leaves the lock alone until one exists.
     """
     while True:
         time.sleep(interval)
+        if not ready():
+            continue
         if lock.try_acquire():
             manager.index_writer = True
             print(
@@ -114,6 +119,17 @@ def _index_writer_retry_loop(
             )
             on_promote()
             return
+
+
+def _stand_down(lock: "IndexLock", manager: "IndexManager") -> None:
+    """Give up the index writer role (#130, #122).
+
+    The lock is held only while this process is the one writing. Going
+    index-passive first turns the opportunistic write paths into no-ops
+    before another process can take the lock.
+    """
+    manager.index_writer = False
+    lock.release()
 
 
 # How long CLI write commands (index/rebuild) wait for the index
@@ -162,11 +178,12 @@ def _warn_sync_blocked(reason: str) -> None:
 def _acquire_cli_index_lock(manager: "IndexManager") -> "IndexLock":
     """Acquire the index writer lock for a CLI write command (#106).
 
-    A running server holds the lock for its lifetime, so after a short
-    wait this fails with instructions rather than racing the server's
-    watcher (that race is documented as unsafe in
-    ``IndexManager.build_from_disk``). A running server re-acquires
-    the lock within its retry interval once the CLI command finishes.
+    A server running a file watcher holds the lock for its lifetime,
+    so after a short wait this exits with status 1 and names the
+    holder rather than racing the watcher (that race is documented as
+    unsafe in ``IndexManager.build_from_disk``). A waiting server
+    acquires the lock within its retry interval once the CLI command
+    finishes.
     """
     from .index import IndexLock
 
@@ -180,9 +197,12 @@ def _acquire_cli_index_lock(manager: "IndexManager") -> "IndexLock":
     )
     if lock.acquire(timeout=_CLI_LOCK_TIMEOUT_SEC):
         return lock
+    holder = lock.holder()
+    who = holder.describe() if holder else "another process"
     print(
-        "✗ A running apple-mail-mcp server holds the index writer "
-        "lock. Stop it and retry.",
+        f"✗ The index writer lock is held by {who} — a running "
+        "apple-mail-mcp server with --watch, or another index command. "
+        "Stop it and retry.",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -214,66 +234,99 @@ def _run_serve(watch: bool = False, read_only: bool = False) -> None:
     from .index import IndexLock
 
     # Single-writer coordination (#106): only one process may write
-    # the index. Acquired even when no index exists yet — the
-    # opportunistic write paths (stale-entry cleanup, DLQ records)
-    # create the database file on first use, and two uncoordinated
-    # instances doing that is exactly what the lock exists to
-    # prevent. The lock object must outlive this function's sync
-    # block — it is held for the process lifetime (the frame stays
-    # alive while mcp.run() blocks below).
+    # the index, and it holds the lock only while it is writing
+    # (#130, #122). The lock object must outlive this function's sync
+    # block — the frame stays alive while mcp.run() blocks below.
     index_lock = IndexLock(manager.db_path)
-    is_writer = index_lock.try_acquire()
+    interval = get_lock_retry_seconds()
 
-    if manager.has_index():
+    def _writer_duties() -> None:
+        """Sync, then watch. Runs with the writer lock held and gives
+        it up whenever this process will not write again."""
+        blocked = False
+        try:
+            start = time.time()
+            count = manager.sync_updates()
+            elapsed = time.time() - start
+            if manager.last_sync_blocked:
+                # A blocked sync also returns 0 changes. Reporting
+                # "up to date" here is how a once-good index goes
+                # quietly stale for months (#110).
+                blocked = True
+                _warn_sync_blocked(manager.last_sync_blocked)
+            elif count > 0:
+                print(
+                    f"Background sync: {count} changes "
+                    f"({_format_time(elapsed)})",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"Index up to date ({_format_time(elapsed)})",
+                    file=sys.stderr,
+                )
+        except Exception as e:
+            print(
+                f"Warning: Background sync failed: {e}",
+                file=sys.stderr,
+            )
 
-        def _background_sync() -> None:
+        if blocked:
+            # This process cannot read the Mail store, and a Full Disk
+            # Access grant only reaches a restarted process — so it
+            # stops contending and leaves the lock to an instance
+            # that can sync.
+            _stand_down(index_lock, manager)
+            print(
+                "Released the index writer lock so another instance "
+                "can keep the index up to date.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return
+
+        # Start watcher only after sync completes
+        if watch:
             try:
-                start = time.time()
-                count = manager.sync_updates()
-                elapsed = time.time() - start
-                if manager.last_sync_blocked:
-                    # A blocked sync also returns 0 changes. Reporting
-                    # "up to date" here is how a once-good index goes
-                    # quietly stale for months (#110).
-                    _warn_sync_blocked(manager.last_sync_blocked)
-                elif count > 0:
-                    print(
-                        f"Background sync: {count} changes "
-                        f"({_format_time(elapsed)})",
-                        file=sys.stderr,
-                    )
-                else:
-                    print(
-                        f"Index up to date ({_format_time(elapsed)})",
-                        file=sys.stderr,
-                    )
+
+                def on_update(added: int, removed: int) -> None:
+                    if added or removed:
+                        print(
+                            f"Index updated: +{added} -{removed}",
+                            file=sys.stderr,
+                        )
+
+                if manager.start_watcher(on_update=on_update):
+                    print("File watcher started", file=sys.stderr)
+                    return
             except Exception as e:
                 print(
-                    f"Warning: Background sync failed: {e}",
+                    f"Warning: File watcher failed: {e}",
                     file=sys.stderr,
                 )
 
-            # Start watcher only after sync completes
-            if watch:
-                try:
+        # No watcher is running, so nothing in this process writes the
+        # index again. Releasing lets `apple-mail-mcp sync`, `index`
+        # and other instances write while this server keeps serving.
+        _stand_down(index_lock, manager)
 
-                    def on_update(added: int, removed: int) -> None:
-                        if added or removed:
-                            print(
-                                f"Index updated: +{added} -{removed}",
-                                file=sys.stderr,
-                            )
+    def _wait_for_writer_role() -> None:
+        retry_thread = threading.Thread(
+            target=_index_writer_retry_loop,
+            args=(
+                index_lock,
+                manager,
+                _writer_duties,
+                interval,
+                manager.has_index,
+            ),
+            daemon=True,
+        )
+        retry_thread.start()
 
-                    if manager.start_watcher(on_update=on_update):
-                        print("File watcher started", file=sys.stderr)
-                except Exception as e:
-                    print(
-                        f"Warning: File watcher failed: {e}",
-                        file=sys.stderr,
-                    )
-
-        if is_writer:
-            sync_thread = threading.Thread(target=_background_sync, daemon=True)
+    if manager.has_index():
+        if index_lock.try_acquire():
+            sync_thread = threading.Thread(target=_writer_duties, daemon=True)
             sync_thread.start()
             print(
                 "Syncing index in background...",
@@ -282,19 +335,13 @@ def _run_serve(watch: bool = False, read_only: bool = False) -> None:
             )
         else:
             manager.index_writer = False
-            interval = get_lock_retry_seconds()
             print(
                 "Another instance is syncing the index — running "
                 f"index-passive (retrying every {interval:.0f}s)",
                 file=sys.stderr,
                 flush=True,
             )
-            retry_thread = threading.Thread(
-                target=_index_writer_retry_loop,
-                args=(index_lock, manager, _background_sync, interval),
-                daemon=True,
-            )
-            retry_thread.start()
+            _wait_for_writer_role()
     else:
         # Serving with no index at all is legal — subject and sender
         # searches fall back to live Mail queries — but body search
@@ -307,19 +354,12 @@ def _run_serve(watch: bool = False, read_only: bool = False) -> None:
             file=sys.stderr,
             flush=True,
         )
-        if not is_writer:
-            # No index AND another process holds the lock (an index
-            # build, or another server whose opportunistic writes may
-            # create one). Stay index-passive so this instance can't
-            # create a competing database file; promote when freed.
-            manager.index_writer = False
-            interval = get_lock_retry_seconds()
-            retry_thread = threading.Thread(
-                target=_index_writer_retry_loop,
-                args=(index_lock, manager, lambda: None, interval),
-                daemon=True,
-            )
-            retry_thread.start()
+        # Nothing to write yet: stay index-passive without the lock,
+        # so `apple-mail-mcp index` can build straight away and this
+        # instance cannot create a competing database file. It picks
+        # the index up within one retry interval of it appearing.
+        manager.index_writer = False
+        _wait_for_writer_role()
 
     mcp.run()
 
@@ -458,6 +498,88 @@ def index(
             sys.exit(1)
 
 
+@app.command(name="sync")
+def cli_sync(
+    verbose: Annotated[
+        bool,
+        cyclopts.Parameter(name=["--verbose", "-v"], help="Show progress"),
+    ] = False,
+) -> None:
+    """
+    Bring the search index up to date with the mail on disk.
+
+    Applies what changed since the last sync — new, deleted and moved
+    messages — which takes seconds where `index` re-reads every message.
+
+    IMPORTANT: Requires Full Disk Access permission for Terminal.
+    Grant access in System Settings → Privacy & Security → Full Disk Access.
+    """
+    from .index import IndexManager
+
+    manager = IndexManager()
+
+    if not manager.has_index():
+        print(
+            f"✗ No index found at {get_index_path()}.\n"
+            "  Run 'apple-mail-mcp index' to build it.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    with _acquire_cli_index_lock(manager):
+        start = time.time()
+
+        def progress(current: int, total: int | None, message: str) -> None:
+            if total:
+                bar = _progress_bar(current, total)
+                print(f"\r{bar} {message}", end="", flush=True)
+            else:
+                print(f"\r{message}", end="", flush=True)
+
+        try:
+            changes = manager.sync_updates(
+                progress_callback=progress if verbose else None
+            )
+        except Exception as e:
+            print(f"\n✗ Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        if verbose:
+            print()
+
+        if manager.last_sync_blocked == "permission":
+            print(
+                "✗ Could not read ~/Library/Mail — Full Disk Access is "
+                "not granted to this terminal.\n"
+                "  Grant it in System Settings → Privacy & Security → "
+                "Full Disk Access, then restart the terminal.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if manager.last_sync_blocked:
+            print(
+                "✗ The Apple Mail data directory was not found. Ensure "
+                "Mail has been set up and used on this Mac.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        elapsed = _format_time(time.time() - start)
+        result = manager.last_sync_result
+        if changes == 0 or result is None:
+            print(f"✓ Index already up to date ({elapsed})")
+        else:
+            print(
+                f"✓ Synced in {elapsed}: {result.added:,} added, "
+                f"{result.deleted:,} deleted, {result.moved:,} moved"
+            )
+        if result is not None and result.errors:
+            print(
+                f"  {result.errors:,} file(s) could not be parsed — "
+                "see 'Failed parse' in 'apple-mail-mcp status'"
+            )
+
+
 @app.command
 def status(
     verbose: Annotated[
@@ -475,6 +597,7 @@ def status(
     - Email count and mailbox count
     - Last sync time and staleness
     - Database file size
+    - The process holding the index writer lock, if any
     """
     from .index import IndexManager
 
@@ -529,15 +652,30 @@ def status(
                 staleness = f"{stats.staleness_hours / 24:.1f} days ago"
             print(f"Staleness:    {staleness}")
 
-            if manager.is_stale():
-                print()
-                print(
-                    "⚠ Index is stale. Run 'apple-mail-mcp index' to refresh."
-                )
     else:
         print("Last sync:    Never")
+
+    from .index import IndexLock
+    from .index.disk import find_mail_directory
+
+    holder = IndexLock(manager.db_path).holder()
+    print(f"Writer:       {holder.describe() if holder else 'none'}")
+    try:
+        find_mail_directory()
+    except PermissionError:
+        print(
+            "Mail store:   not readable from this terminal "
+            "(Full Disk Access is not granted)"
+        )
+    except FileNotFoundError:
+        print("Mail store:   not found")
+
+    if not stats.last_sync:
         print()
         print("⚠ No sync recorded. Run 'apple-mail-mcp index' to build.")
+    elif manager.is_stale():
+        print()
+        print("⚠ Index is stale. Run 'apple-mail-mcp sync' to refresh.")
 
 
 @app.command

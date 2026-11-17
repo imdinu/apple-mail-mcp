@@ -40,6 +40,7 @@ from .search import SearchResult  # Re-use, don't duplicate
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from .sync import SyncResult
     from .watcher import IndexWatcher
 
 logger = logging.getLogger(__name__)
@@ -118,6 +119,9 @@ class IndexManager:
         # blocked sync still returns 0 changes, which is
         # indistinguishable from "already up to date" without this.
         self.last_sync_blocked: str | None = None
+        # Counts from the most recent sync_updates() that ran, for
+        # callers that report more than the total (CLI `sync`).
+        self.last_sync_result: SyncResult | None = None
 
     def _resolve_exclusions(self) -> set[str]:
         """Resolve configured account exclusions to UUIDs and remember
@@ -577,6 +581,7 @@ class IndexManager:
         # Disk inventory just changed (or was just verified) — drop
         # the get_stats cache so the next status call reflects truth.
         self.invalidate_disk_count_cache()
+        self.last_sync_result = result
         return result.total_changes
 
     def search(

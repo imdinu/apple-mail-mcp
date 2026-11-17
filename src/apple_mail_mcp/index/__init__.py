@@ -8,7 +8,7 @@ This module provides:
 - FTS5 full-text search with BM25 ranking
 """
 
-from .lock import IndexLock
+from .lock import IndexLock, LockHolder
 from .manager import IndexManager, IndexStats, SearchResult
 from .watcher import IndexWatcher
 
@@ -17,5 +17,6 @@ __all__ = [
     "IndexManager",
     "IndexStats",
     "IndexWatcher",
+    "LockHolder",
     "SearchResult",
 ]

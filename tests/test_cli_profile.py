@@ -170,12 +170,13 @@ class TestServeWithoutIndex:
 
 
 class TestNoIndexLockAcquisition:
-    """A server with no index still takes the writer lock (#106).
+    """A server with no index runs index-passive and leaves the lock.
 
-    Opportunistic index writes (stale-entry cleanup, DLQ records)
-    create the database file on first use, so an unlocked no-index
-    server could materialize an empty index concurrently with a
-    legitimate `apple-mail-mcp index` build.
+    Index-passive turns the opportunistic index writes (stale-entry
+    cleanup, DLQ records) into no-ops, so this server cannot create an
+    empty database next to a legitimate `apple-mail-mcp index` build —
+    and because it does not hold the lock, that build can start at
+    once.
     """
 
     def _run(self, tmp_path, on_run):
@@ -185,7 +186,7 @@ class TestNoIndexLockAcquisition:
         mock_manager.index_writer = True
 
         mock_mcp = MagicMock()
-        mock_mcp.run.side_effect = on_run
+        mock_mcp.run.side_effect = lambda: on_run(mock_manager)
 
         with (
             patch(
@@ -200,55 +201,37 @@ class TestNoIndexLockAcquisition:
             _run_serve(watch=False)
         return mock_manager
 
-    def test_no_index_server_holds_the_lock(self, tmp_path):
-        """While serving, a contender cannot take the lock."""
+    def test_no_index_server_leaves_the_lock_free(self, tmp_path):
+        """While serving, an index build can take the lock."""
         from apple_mail_mcp.index.lock import IndexLock
 
         state = {}
 
-        def probe():
-            contender = IndexLock(tmp_path / "index.db")
-            state["contended"] = not contender.try_acquire()
-            contender.release()
+        def probe(manager):
+            builder = IndexLock(tmp_path / "index.db")
+            state["free"] = builder.try_acquire()
+            builder.release()
+            state["index_writer"] = manager.index_writer
 
-        manager = self._run(tmp_path, probe)
-        assert state["contended"] is True
-        assert manager.index_writer is True
+        self._run(tmp_path, probe)
+        assert state == {"free": True, "index_writer": False}
 
-    def test_no_index_server_goes_passive_when_lock_held(self, tmp_path):
-        """Lock already taken (an index build, another server): the
-        no-index server must not stay a writer."""
+    def test_no_index_server_is_passive_when_lock_held(self, tmp_path):
+        """Lock already taken (an index build, another server): same
+        outcome, and the holder keeps the lock."""
         from apple_mail_mcp.index.lock import IndexLock
 
         holder = IndexLock(tmp_path / "index.db")
         assert holder.try_acquire() is True
         state = {}
 
-        def probe():
-            state["index_writer"] = state["manager"].index_writer
+        def probe(manager):
+            state["index_writer"] = manager.index_writer
+            state["still_held"] = holder.locked
 
         try:
-            mock_manager = MagicMock()
-            mock_manager.has_index.return_value = False
-            mock_manager.db_path = tmp_path / "index.db"
-            mock_manager.index_writer = True
-            state["manager"] = mock_manager
-
-            mock_mcp = MagicMock()
-            mock_mcp.run.side_effect = probe
-
-            with (
-                patch(
-                    "apple_mail_mcp.index.IndexManager.get_instance",
-                    return_value=mock_manager,
-                ),
-                patch("apple_mail_mcp.server.mcp", mock_mcp),
-                patch("apple_mail_mcp.server._cleanup_old_attachments"),
-            ):
-                from apple_mail_mcp.cli import _run_serve
-
-                _run_serve(watch=False)
+            self._run(tmp_path, probe)
         finally:
             holder.release()
 
-        assert state["index_writer"] is False
+        assert state == {"index_writer": False, "still_held": True}
