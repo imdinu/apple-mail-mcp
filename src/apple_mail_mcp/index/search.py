@@ -586,7 +586,8 @@ def search_attachments(
 
     Args:
         conn: Database connection
-        query: Filename search term (matched with LIKE %query%)
+        query: Filename search terms. Each whitespace-separated term
+            must appear somewhere in the filename, in any order.
         account: Optional account filter
         mailbox: Optional mailbox filter
         limit: Maximum results
@@ -598,16 +599,17 @@ def search_attachments(
         List of dicts with message_id, account, mailbox,
         subject, sender, date_received, filename
     """
-    like_pattern = f"%{query}%"
+    terms = query.split() or [query]
     sql = """
         SELECT e.message_id, e.account, e.mailbox,
                e.subject, e.sender, e.date_received,
                a.filename
         FROM attachments a
         JOIN emails e ON a.email_rowid = e.rowid
-        WHERE a.filename LIKE ?
+        WHERE 1=1
     """
-    params: list = [like_pattern]
+    sql += " AND a.filename LIKE ?" * len(terms)
+    params: list = [f"%{term}%" for term in terms]
     sql = add_account_mailbox_filter(
         sql,
         params,

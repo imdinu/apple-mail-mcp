@@ -673,7 +673,7 @@ def status(
     if not stats.last_sync:
         print()
         print("⚠ No sync recorded. Run 'apple-mail-mcp index' to build.")
-    elif manager.is_stale():
+    elif holder is None and manager.is_stale():
         print()
         print("⚠ Index is stale. Run 'apple-mail-mcp sync' to refresh.")
 

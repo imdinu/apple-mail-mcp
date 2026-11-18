@@ -18,6 +18,7 @@ import re
 import sqlite3
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -438,6 +439,23 @@ class IndexWatcher:
             added_count = 0
             with contextlib.suppress(sqlite3.Error):
                 conn.rollback()
+
+        # The watcher is the sync for as long as it runs: record when
+        # it last applied a change, so `status` and search can tell a
+        # live index from one nobody is updating.
+        if added_count or deleted_count:
+            try:
+                conn.execute(
+                    """INSERT OR REPLACE INTO sync_state
+                       (account, mailbox, last_sync, message_count)
+                       VALUES ('_global', '_sync', ?, 0)""",
+                    (datetime.now().isoformat(),),
+                )
+                conn.commit()
+            except sqlite3.Error as e:
+                logger.warning("Could not record watcher sync time: %s", e)
+                with contextlib.suppress(sqlite3.Error):
+                    conn.rollback()
 
         # Notify callback
         if self.on_update and (added_count or deleted_count):

@@ -445,3 +445,32 @@ class TestStatusNamesTheWriter:
         ):
             out = self._status(capsys)
         assert "Mail store:   not readable from this terminal" in out
+
+    def _make_stale(self, index, monkeypatch):
+        import sqlite3
+
+        monkeypatch.setenv("APPLE_MAIL_INDEX_STALENESS_HOURS", "24")
+        conn = sqlite3.connect(index)
+        conn.execute(
+            "INSERT INTO sync_state (account, mailbox, last_sync, "
+            "message_count) VALUES ('_global', '_sync', "
+            "'2020-01-01T00:00:00', 0)"
+        )
+        conn.commit()
+        conn.close()
+
+    def test_old_sync_without_a_writer_warns(self, index, capsys, monkeypatch):
+        self._make_stale(index, monkeypatch)
+        assert "⚠ Index is stale." in self._status(capsys)
+
+    def test_old_sync_with_a_writer_does_not_warn(
+        self, index, capsys, monkeypatch
+    ):
+        self._make_stale(index, monkeypatch)
+        lock = IndexLock(index)
+        assert lock.try_acquire()
+        try:
+            out = self._status(capsys)
+        finally:
+            lock.release()
+        assert "Index is stale" not in out

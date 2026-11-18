@@ -32,6 +32,7 @@ import mimetypes
 import plistlib
 import quopri
 import re
+import unicodedata
 import warnings
 from dataclasses import dataclass, field
 from email.errors import HeaderParseError
@@ -918,6 +919,15 @@ def _extract_attachments(
     return attachments
 
 
+def _filename_key(name: str) -> str:
+    """Filename reduced to what a caller can reliably retype.
+
+    Case, runs of whitespace and Unicode composition differ between
+    what a header carries and what a caller copies from a listing.
+    """
+    return " ".join(unicodedata.normalize("NFC", name).split()).lower()
+
+
 def get_attachment_content(
     emlx_path: Path, target_filename: str
 ) -> tuple[bytes, str] | None:
@@ -981,7 +991,7 @@ def get_attachment_content(
                     # advertised for this part. (#86)
                     fname = _synthetic_inline_name(cid, ct)
 
-            if fname.strip().lower() != target_filename.strip().lower():
+            if _filename_key(fname) != _filename_key(target_filename):
                 continue
 
             # Primary path: embedded MIME payload
@@ -996,7 +1006,7 @@ def get_attachment_content(
             result = _read_external_attachment(
                 emlx_path,
                 part_number,
-                target_filename,
+                fname,
             )
             if result is not None:
                 return result

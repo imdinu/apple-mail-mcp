@@ -191,6 +191,17 @@ class IndexManager:
         cursor = self._get_conn().execute("SELECT EXISTS(SELECT 1 FROM emails)")
         return cursor.fetchone()[0] == 0
 
+    def last_sync_time(self) -> datetime | None:
+        """When a sync or watcher batch last touched the index."""
+        row = (
+            self._get_conn()
+            .execute("SELECT MAX(last_sync) FROM sync_state")
+            .fetchone()
+        )
+        if row and row[0]:
+            return datetime.fromisoformat(row[0])
+        return None
+
     def get_stats(self) -> IndexStats:
         """
         Get index statistics.
@@ -211,12 +222,9 @@ class IndexManager:
         mailbox_count = cursor.fetchone()[0]
 
         # Last sync time
-        cursor = conn.execute("SELECT MAX(last_sync) FROM sync_state")
-        row = cursor.fetchone()
-        last_sync = None
+        last_sync = self.last_sync_time()
         staleness_hours = None
-        if row and row[0]:
-            last_sync = datetime.fromisoformat(row[0])
+        if last_sync is not None:
             delta = (datetime.now() - last_sync).total_seconds()
             staleness_hours = delta / 3600
 
@@ -888,7 +896,8 @@ class IndexManager:
         """Search attachments by filename using SQL LIKE.
 
         Args:
-            query: Filename search term (matched with LIKE %query%)
+            query: Filename search terms; every term must appear in
+                the filename
             account: Optional account filter (UUID)
             mailbox: Optional mailbox filter
             limit: Maximum results
