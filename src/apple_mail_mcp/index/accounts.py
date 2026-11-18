@@ -154,6 +154,13 @@ class AccountMap:
             return True
         return (time.monotonic() - self._loaded_at) > _CACHE_TTL
 
+    def _needs_load(self) -> bool:
+        """Stale, or holding nothing after a failed fetch while there
+        are exclusions to resolve."""
+        if self._is_stale():
+            return True
+        return self._load_failed and _exclusions_configured()
+
     async def ensure_loaded(self) -> None:
         """Ensure the map is populated, fetching via JXA if needed.
 
@@ -171,14 +178,21 @@ class AccountMap:
         keeps us from re-spawning osascript on every tool call. This
         is what keeps the server usable when Apple Events to Mail
         are blocked (TCC) or Mail.app is not running.
+
+        The exception is account exclusion. Hidden accounts are
+        configured by name and filtered by UUID, so without the map
+        nothing can be filtered and a read would return their mail.
+        With exclusions configured, a failed fetch raises, and a map
+        left over from a failed fetch is fetched again, so every
+        caller stops before it reaches the index or the disk.
         """
-        if not self._is_stale():
+        if not self._needs_load():
             return
 
         async with self._async_lock:
             # Re-check after acquiring lock — another coroutine
             # may have refreshed while we were waiting.
-            if not self._is_stale():
+            if not self._needs_load():
                 return
 
             from ..builders import AccountsQueryBuilder
@@ -188,6 +202,8 @@ class AccountMap:
             try:
                 accounts = await execute_with_core_async(script)
             except Exception as exc:
+                if _exclusions_configured():
+                    raise
                 with self._lock:
                     self._loaded_at = time.monotonic()
                     self._load_failed = True
@@ -200,6 +216,12 @@ class AccountMap:
                 )
                 return
             self.load_from_jxa(accounts)
+
+
+def _exclusions_configured() -> bool:
+    from ..config import get_index_exclude_accounts
+
+    return bool(get_index_exclude_accounts())
 
 
 def resolve_excluded_account_uuids(

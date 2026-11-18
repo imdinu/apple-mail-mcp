@@ -214,3 +214,116 @@ class TestEnsureLoadedJxaUnavailable:
         await m.ensure_loaded()
 
         assert m.get_cached_accounts() is None
+
+
+class TestFailedLookupWithExclusions:
+    """With hidden accounts configured, a failed lookup must stop the
+    read: names cannot be resolved to UUIDs, so nothing could be
+    filtered and hidden mail would be returned."""
+
+    @pytest.fixture(autouse=True)
+    def _no_exclusions_by_default(self, monkeypatch):
+        monkeypatch.setenv("APPLE_MAIL_INDEX_EXCLUDE_ACCOUNTS", "")
+
+    @pytest.mark.asyncio
+    @patch("apple_mail_mcp.executor.execute_with_core_async")
+    async def test_raises_instead_of_degrading(self, mock_exec, monkeypatch):
+        monkeypatch.setenv("APPLE_MAIL_INDEX_EXCLUDE_ACCOUNTS", "PHI")
+        mock_exec.side_effect = RuntimeError("JXA script failed")
+        m = AccountMap()
+
+        with pytest.raises(RuntimeError, match="JXA script failed"):
+            await m.ensure_loaded()
+        # Not marked loaded: the next call tries again and stops too.
+        with pytest.raises(RuntimeError):
+            await m.ensure_loaded()
+        assert mock_exec.call_count == 2
+
+    @pytest.mark.asyncio
+    @patch("apple_mail_mcp.executor.execute_with_core_async")
+    async def test_a_map_left_by_a_failed_lookup_is_not_trusted(
+        self, mock_exec, monkeypatch
+    ):
+        """The lookup failed while nothing was excluded; exclusions
+        configured afterwards must not be resolved against it."""
+        mock_exec.side_effect = RuntimeError("JXA script failed")
+        m = AccountMap()
+        await m.ensure_loaded()  # degraded, inside the TTL
+
+        monkeypatch.setenv("APPLE_MAIL_INDEX_EXCLUDE_ACCOUNTS", "PHI")
+        with pytest.raises(RuntimeError):
+            await m.ensure_loaded()
+
+    @pytest.mark.asyncio
+    @patch("apple_mail_mcp.executor.execute_with_core_async")
+    async def test_search_does_not_reach_the_index(
+        self, mock_exec, monkeypatch
+    ):
+        from unittest.mock import MagicMock
+
+        from apple_mail_mcp import server
+
+        monkeypatch.setenv("APPLE_MAIL_INDEX_EXCLUDE_ACCOUNTS", "PHI")
+        mock_exec.side_effect = RuntimeError("JXA script failed")
+        acct_map = AccountMap()
+        manager = MagicMock()
+        manager.has_index.return_value = True
+        monkeypatch.setattr(server, "_get_account_map", lambda: acct_map)
+        monkeypatch.setattr(server, "_get_index_manager", lambda: manager)
+
+        for scope in ("all", "subject", "attachments"):
+            with pytest.raises(RuntimeError, match="JXA script failed"):
+                await server.search("anything", scope=scope)
+
+        manager.search.assert_not_called()
+        manager.search_attachments.assert_not_called()
+
+    @pytest.mark.asyncio
+    @patch("apple_mail_mcp.executor.execute_with_core_async")
+    async def test_resolve_emlx_path_does_not_return_a_path(
+        self, mock_exec, monkeypatch
+    ):
+        from pathlib import Path
+        from unittest.mock import MagicMock
+
+        from apple_mail_mcp import server
+
+        monkeypatch.setenv("APPLE_MAIL_INDEX_EXCLUDE_ACCOUNTS", "PHI")
+        mock_exec.side_effect = RuntimeError("JXA script failed")
+        acct_map = AccountMap()
+        manager = MagicMock()
+        manager.has_index.return_value = True
+        manager.find_email_path.return_value = Path(
+            "/Mail/V10/PHI-UUID/INBOX.mbox/Messages/7.emlx"
+        )
+        monkeypatch.setattr(server, "_get_account_map", lambda: acct_map)
+        monkeypatch.setattr(server, "_get_index_manager", lambda: manager)
+
+        with pytest.raises(RuntimeError, match="JXA script failed"):
+            await server._resolve_emlx_path(7)
+
+        manager.find_email_path.assert_not_called()
+
+    @pytest.mark.asyncio
+    @patch("apple_mail_mcp.executor.execute_with_core_async")
+    async def test_without_exclusions_search_still_answers(
+        self, mock_exec, monkeypatch
+    ):
+        """The degradation the lookup fallback exists for."""
+        from unittest.mock import MagicMock
+
+        from apple_mail_mcp import server
+
+        mock_exec.side_effect = RuntimeError("JXA script failed")
+        acct_map = AccountMap()
+        manager = MagicMock()
+        manager.has_index.return_value = True
+        manager.is_empty.return_value = False
+        manager.search.return_value = []
+        monkeypatch.setattr(server, "_get_account_map", lambda: acct_map)
+        monkeypatch.setattr(server, "_get_index_manager", lambda: manager)
+
+        result = await server.search("anything")
+
+        assert result["result"] == []
+        manager.search.assert_called_once()
