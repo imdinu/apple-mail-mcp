@@ -60,6 +60,13 @@ not the id is known, `search()` returns the same hints and errors a
 name that matches nothing would get, and no strategy — disk, index, or
 live JXA — is allowed to target it.
 
+Hidden accounts are configured by name and filtered by the account id
+Mail.app reports for that name. While Mail.app cannot be asked (it is
+not running, or Automation permission is denied), the tools raise an
+error instead of answering, because nothing could be filtered. With no
+exclusions configured, the same tools keep answering from the index
+and show account ids in place of names.
+
 **Validation**: malformed TOML, unknown keys, type mismatches, and
 `config_version` mismatches all raise a clear error with the file path
 and the offending key. The server refuses to start rather than silently
