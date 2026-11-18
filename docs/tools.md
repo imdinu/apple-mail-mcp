@@ -157,7 +157,7 @@ Search emails with automatic FTS5 optimization. Uses the FTS5 index for fast sea
 | `subject` | Subject line only | FTS5 column filter (if indexed) |
 | `sender` | Sender field only | FTS5 column filter (if indexed) |
 | `body` | Body content only | FTS5 (if indexed) |
-| `attachments` | Attachment filenames | SQL (requires index) |
+| `attachments` | Attachment filenames; every term must appear in the name | SQL (requires index) |
 
 **Returns:** List of results sorted by relevance (FTS5) or date (JXA fallback), each with: `id`, `subject`, `sender`, `date_received`, `score`, `matched_in`, and optionally `content_snippet`, `account`, `mailbox`.
 
@@ -168,6 +168,8 @@ Search emails with automatic FTS5 optimization. Uses the FTS5 index for fast sea
 | Genuine zero match | Try fewer keywords, check spelling, widen the scope |
 | No index built | Subject and sender were searched live; **body text was not**. Names the index path and `apple-mail-mcp index` |
 | Index exists but holds 0 emails | The build could not read your mail — names the index path and the Full Disk Access prerequisite |
+
+**When the index is behind**, the return is `{"result": [...], "note": "..."}`. That happens when the last sync is more than an hour old and no running server holds the index writer lock, so mail that arrived since then is absent from search. The note gives the last sync time and points to `get_emails()` for recent mail and to `apple-mail-mcp sync`. An empty result carries the note alongside the keyword hint; if `after` is later than the last sync, the note is the hint, because no other keywords can match mail the index does not hold.
 
 **Scopes only the index can serve raise instead of returning empty**: `scope="body"`, `scope="attachments"`, and any `before`/`after` filter fail with a message naming the index path and how to build it. Subject and sender searches keep their live fallback.
 
@@ -183,6 +185,9 @@ search("meeting notes", scope="body")
 
 search("pdf", scope="attachments")
 # Find emails with PDF attachments
+
+search("budget xlsx", scope="attachments")
+# Filenames containing every term, in any order
 
 search("deadline", limit=5)
 # Top 5 results
@@ -229,7 +234,7 @@ Extract attachment content from an email. Parses the raw `.emlx` MIME structure,
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `message_id` | `int` | *required* | Email ID |
-| `filename` | `string` | *required* | Attachment filename to extract |
+| `filename` | `string` | *required* | Attachment filename to extract. Case and repeated spaces are ignored; a name that matches nothing raises an error listing the email's attachments |
 | `account` | `string?` | `None` | Account (helps disambiguate) |
 | `mailbox` | `string?` | `None` | Mailbox (helps disambiguate) |
 

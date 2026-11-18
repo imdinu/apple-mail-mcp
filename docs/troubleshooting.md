@@ -46,14 +46,14 @@ Common issues and their solutions.
 
 **Symptom:** New mail shows up in `get_emails()` but not in `search()`, and `apple-mail-mcp status` reports a `Last sync` that is hours or days old.
 
-`get_emails()` and `get_email()` read Mail's own data live. `search()` reads the index, which only moves when a process that can read `~/Library/Mail` syncs it.
+`get_emails()` and `get_email()` read Mail's own data live. `search()` reads the index, which only moves when a process that can read `~/Library/Mail` syncs it. When the last sync is over an hour old and no server is watching, `search()` attaches a `note` with the last sync time to every answer.
 
 Run `apple-mail-mcp status` from your terminal and read the last lines:
 
 | `status` shows | Meaning | Fix |
 |----------------|---------|-----|
 | `Writer: none` and an old `Last sync` | No running server can sync. Each one either lacks Full Disk Access or runs without `--watch`. | Run `apple-mail-mcp sync` from a terminal with Full Disk Access, or grant Full Disk Access to the app that launches the server and restart it. |
-| `Writer: pid N` and an old `Last sync` | Process N holds the writer lock without syncing. | Stop process N, then run `apple-mail-mcp sync`. |
+| `Writer: pid N` | Process N watches the Mail store and applies each change as Mail writes it. `Last sync` is the last change it applied, so it is old when no mail has arrived. | Nothing. If a message is still missing from search, stop process N and run `apple-mail-mcp sync`. |
 | `Mail store: not readable from this terminal` | This terminal lacks Full Disk Access, so `sync`, `index` and `rebuild` cannot run here. | Grant Full Disk Access to the terminal app and restart it. |
 
 A server started inside `tmux` or `screen` can lack the Full Disk Access its terminal window has, because macOS may attribute file access to the multiplexer's own server process. Run `apple-mail-mcp status` inside the multiplexer: if it reports the Mail store as not readable, grant Full Disk Access to the multiplexer binary and restart it, or run `apple-mail-mcp sync` on a schedule from a process that has access.

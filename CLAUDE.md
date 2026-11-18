@@ -538,6 +538,13 @@ no-index server enters with `ready=manager.has_index`. The holder
 writes its pid and start time into the lockfile; `IndexLock.holder()`
 reads them for `status` and for CLI errors. CLI `sync`/`index`/`rebuild`
 block up to 30s for the lock, then exit 1 naming the holder.
+
+**Index freshness**: `sync_from_disk()` and every watcher batch that
+changes rows stamp `sync_state.last_sync`
+(`IndexManager.last_sync_time()`). `search()` calls
+`_index_freshness_note()`: with the last sync over an hour old and no
+lock holder, results come back as `{"result": [...], "note": ...}`.
+`status` prints the stale warning only when no process holds the lock.
 `index_writer` is deliberately orthogonal to `read_only`: the former is
 cross-process index coordination, the latter gates JXA mail mutations.
 
