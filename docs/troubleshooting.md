@@ -78,6 +78,36 @@ pipx upgrade apple-mail-mcp
 
 **Fix:** Grant Full Disk Access to the process that runs the server — the app that launches it (Claude Desktop, Claude Code), not your terminal — then restart the client. A plain "not found" message with no permission wording means the attachment genuinely isn't in that message.
 
+## Server Won't Start After `pip` or `pipx` Upgrade
+
+**Symptom:** The MCP client reports that the server closed the connection, and the server's stderr shows one of:
+
+```
+apple-mail-mcp cannot start: the fastmcp package in this environment is missing or incomplete
+```
+
+```
+ImportError: cannot import name 'FastMCP' from 'fastmcp' (unknown location)
+```
+
+**Cause:** `apple-mail-mcp` requires fastmcp 3.4.7 or newer. From fastmcp 3.3 the code ships in the `fastmcp-slim` distribution, which installs into the same `fastmcp/` directory that the `fastmcp` distribution owned up to 3.2. When `pip install -U` or `pipx upgrade` crosses that boundary in an existing environment, pip writes the `fastmcp-slim` files and then uninstalls the old `fastmcp`, deleting the files the two share. The environment keeps a `fastmcp/` directory without its `__init__.py`. `pip check` reports no problem, because both distributions are recorded as installed.
+
+Fresh installs, `uvx apple-mail-mcp` and `uv pip install -U` produce a complete environment.
+
+**Fix:** reinstall into a clean environment.
+
+```bash
+pipx reinstall apple-mail-mcp
+```
+
+For a plain `pip` environment, reinstall the package and its dependencies in place:
+
+```bash
+python -m pip install --force-reinstall apple-mail-mcp
+```
+
+Then restart the MCP client so it launches the server again.
+
 ## Index Rebuild After Upgrade
 
 **Symptom:** After upgrading, search returns unexpected results or `get_email_attachment()` doesn't work.
