@@ -62,6 +62,28 @@ logger = logging.getLogger(__name__)
 F = TypeVar("F", bound=Callable[..., Any])
 
 
+class FastMCPUnavailableError(ImportError):
+    """``fastmcp`` cannot be imported from this environment.
+
+    The usual cause is an in-place ``pip``/``pipx`` upgrade from
+    fastmcp 3.2 or older. Since 3.3 the code ships in ``fastmcp-slim``,
+    which installs into the same ``fastmcp/`` directory; pip writes the
+    new files, then removes the old distribution and takes the shared
+    files with it. ``str()`` of this error is the repair instruction.
+    """
+
+    def __init__(self, cause: ImportError) -> None:
+        super().__init__(
+            "apple-mail-mcp cannot start: the fastmcp package in this "
+            f"environment is missing or incomplete ({cause}).\n"
+            "An in-place upgrade with pip or pipx leaves it that way. "
+            "Reinstall to repair it:\n"
+            "  pipx reinstall apple-mail-mcp\n"
+            f"  {sys.executable} -m pip install --force-reinstall "
+            "apple-mail-mcp"
+        )
+
+
 class _LazyFastMCP:
     """Collects tool/resource registrations; builds the real server on demand.
 
@@ -120,9 +142,14 @@ class _LazyFastMCP:
 
         Pass this, not ``mcp``, wherever a ``FastMCP`` is required, e.g.
         ``fastmcp.Client(mcp.server)``.
+
+        Raises ``FastMCPUnavailableError`` when fastmcp cannot be imported.
         """
         if self._server is None:
-            from fastmcp import FastMCP
+            try:
+                from fastmcp import FastMCP
+            except ImportError as exc:
+                raise FastMCPUnavailableError(exc) from exc
 
             server = FastMCP(self._name)
             for kwargs, fn in self._tools:

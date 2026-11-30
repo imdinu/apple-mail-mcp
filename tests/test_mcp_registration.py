@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -166,3 +167,49 @@ async def test_unknown_attributes_fall_through_to_real_server():
     async with Client(reg.server) as client:
         result = await client.call_tool("ping", {})
         assert result.data == "pong"
+
+
+def test_serve_names_the_repair_when_fastmcp_cannot_be_imported(tmp_path):
+    """An in-place pip upgrade across the fastmcp-slim split leaves a
+    ``fastmcp`` package that has no ``FastMCP``. ``serve`` must exit 1
+    with the reinstall commands, not a traceback, and must do so before
+    it reaches the index.
+
+    The stub is a regular package placed first on the path: a bare
+    directory would be a namespace package and lose to the real fastmcp.
+    """
+    (tmp_path / "fastmcp").mkdir()
+    (tmp_path / "fastmcp" / "__init__.py").write_text("")
+    pythonpath = os.pathsep.join([str(tmp_path), str(SRC)])
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.argv = ['apple-mail-mcp', 'serve']; "
+            "from apple_mail_mcp import main; main()",
+        ],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env={
+            **os.environ,
+            "PYTHONPATH": pythonpath,
+            "APPLE_MAIL_INDEX_PATH": str(tmp_path / "index.db"),
+        },
+    )
+    assert out.returncode == 1
+    assert "pipx reinstall apple-mail-mcp" in out.stderr
+    assert "pip install --force-reinstall apple-mail-mcp" in out.stderr
+    assert "Traceback" not in out.stderr
+    assert not (tmp_path / "index.db").exists()
+
+
+def test_server_property_raises_typed_error_with_cause():
+    from apple_mail_mcp.server import FastMCPUnavailableError, _LazyFastMCP
+
+    reg = _LazyFastMCP("t")
+    with patch.dict(sys.modules, {"fastmcp": None}):
+        with pytest.raises(FastMCPUnavailableError) as info:
+            _ = reg.server
+    assert isinstance(info.value.__cause__, ImportError)
+    assert reg._server is None

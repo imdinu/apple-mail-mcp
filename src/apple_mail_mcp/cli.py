@@ -214,7 +214,16 @@ def _run_serve(watch: bool = False, read_only: bool = False) -> None:
 
     from .config import set_read_only_mode
     from .index import IndexManager
-    from .server import mcp
+    from .server import FastMCPUnavailableError, mcp
+
+    # Build the server before taking the index lock or starting a sync:
+    # an environment that cannot import fastmcp exits here with the
+    # repair instruction and leaves the index to other instances.
+    try:
+        mcp.server  # noqa: B018
+    except FastMCPUnavailableError as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
 
     if read_only:
         set_read_only_mode(True)
