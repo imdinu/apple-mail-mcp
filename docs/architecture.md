@@ -99,9 +99,9 @@ MCP Tool
 Server startup
   → IndexManager.sync_updates()
     → sync.sync_from_disk(conn, mail_dir)
-      → disk.get_disk_inventory()     # walk filesystem
-      → sync.get_db_inventory()       # query SQLite
-        → Calculate diff: NEW, DELETED, MOVED
+      → disk.walk_message_dirs()      # list the message folders whose
+                                      # modification time moved
+        → Compare the listed files with the index: NEW, DELETED, MOVED
           → NEW: parse_emlx() → INSERT
           → DELETED: DELETE from DB
           → MOVED: parse_emlx() → REPLACE

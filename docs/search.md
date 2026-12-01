@@ -122,6 +122,14 @@ CREATE TABLE sync_state (
     PRIMARY KEY(account, mailbox)
 );
 
+-- Message folders as the last sync left them. A sync lists only the
+-- folders whose modification time or indexed row count has changed.
+CREATE TABLE disk_dirs (
+    path TEXT PRIMARY KEY,
+    mtime_ns INTEGER NOT NULL,
+    indexed INTEGER NOT NULL
+) WITHOUT ROWID;
+
 -- Dead letter queue for `.emlx` parse failures (added v0.3.0).
 -- Populated by the watcher and disk-sync paths so operators can
 -- audit which messages are missing from the index. Cleared on a

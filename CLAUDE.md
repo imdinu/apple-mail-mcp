@@ -128,10 +128,10 @@ Server startup → IndexManager.sync_updates()
                         ↓
          sync.sync_from_disk(conn, mail_dir)
                         ↓
-    disk.get_disk_inventory() → walk filesystem
-    sync.get_db_inventory()   → query SQLite
+    disk.walk_message_dirs() → list the message folders whose
+                               modification time moved (disk_dirs)
                         ↓
-              Calculate diff: NEW, DELETED, MOVED
+    Compare the listed files with the index: NEW, DELETED, MOVED
                         ↓
     NEW → parse_emlx() → INSERT
     DELETED → DELETE from DB
@@ -292,7 +292,9 @@ from apple_mail_mcp.index.disk import (
     EmlxParseError,           # .cause holds the original exception
     scan_all_emails,          # Iterator over all emails (with content)
     get_disk_inventory,       # Fast walk, NO content parsing → dict
-    iter_disk_inventory,      # Streaming variant → generator (added v0.3.0)
+    iter_disk_inventory,      # Streaming variant → generator
+    walk_message_dirs,        # The walk itself, one folder at a time;
+                              # an `unchanged` test skips folders (#84)
 )
 
 # Fast inventory (for sync)

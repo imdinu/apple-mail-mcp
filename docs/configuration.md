@@ -46,6 +46,12 @@ config_version = 1
 exclusions" — different from omitting the key, which uses the
 `["Drafts"]` default.
 
+**What a name covers**: a bare name such as `Drafts` leaves out every
+mailbox of that name at any depth, and everything below it, ignoring
+case: `Drafts`, `[Gmail]/Drafts` and `Drafts/Old`. A value with a slash
+(`Work/Drafts`) names that one mailbox and what lies below it. The same
+rule applies when indexing and when searching.
+
 **Account exclusion is a global boundary**: `exclude_accounts` lists
 account *display names* (exact, case-sensitive) that the server treats
 as nonexistent. They are never written to the index, filtered out of
@@ -85,7 +91,7 @@ in CI or in MCP client launch configs.
 | `APPLE_MAIL_INDEX_PATH` | `~/.apple-mail-mcp/index.db` | SQLite index database location |
 | `APPLE_MAIL_INDEX_MAX_EMAILS` | _unset_ | Optional per-mailbox ceiling (default: uncapped) |
 | `APPLE_MAIL_INDEX_STALENESS_HOURS` | `24` | Hours before index is considered stale |
-| `APPLE_MAIL_INDEX_EXCLUDE_MAILBOXES` | `Drafts` | Comma-separated mailboxes to skip in search |
+| `APPLE_MAIL_INDEX_EXCLUDE_MAILBOXES` | `Drafts` | Comma-separated mailboxes left out of the index and of search |
 | `APPLE_MAIL_INDEX_EXCLUDE_ACCOUNTS` | _unset_ | Comma-separated account names (exact, case-sensitive) hidden from the entire server: never indexed, filtered from search, invisible to the list/get tools |
 | `APPLE_MAIL_READ_ONLY` | `false` | When `true`, disables any write operations |
 | `APPLE_MAIL_LOCK_RETRY_SECONDS` | `180` | How often an index-passive server instance retries the index writer lock (minimum 1) |
