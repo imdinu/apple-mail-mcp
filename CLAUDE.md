@@ -177,7 +177,7 @@ headers. JXA strategies read recipients via `MailCore.getRecipients()`.
 
 ## FTS5 Search Index
 
-### Database Schema (v5)
+### Database Schema (v6)
 
 ```sql
 -- Email content cache
