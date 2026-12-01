@@ -228,6 +228,14 @@ CREATE TABLE sync_state (
     PRIMARY KEY(account, mailbox)
 );
 
+-- Message folders as the last sync left them (#84). A sync lists only
+-- folders whose modification time or indexed row count has changed.
+CREATE TABLE disk_dirs (
+    path TEXT PRIMARY KEY,
+    mtime_ns INTEGER NOT NULL,
+    indexed INTEGER NOT NULL          -- rows indexed for the folder
+) WITHOUT ROWID;
+
 -- Dead letter queue for `.emlx` parse failures (added v5).
 -- Populated by the watcher and disk-sync paths so operators can
 -- audit which messages are missing from the index. Cleared
@@ -368,6 +376,7 @@ apple-mail-mcp --watch      # Run with real-time index updates
 apple-mail-mcp init         # Write a commented config.toml template
 apple-mail-mcp index        # Build search index from disk
 apple-mail-mcp sync         # Apply what changed since the last sync
+apple-mail-mcp sync --full  # Same, listing every message folder
 apple-mail-mcp status       # Show index statistics
 apple-mail-mcp rebuild      # Force rebuild index
 apple-mail-mcp search       # Search emails (JSON output)

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A sync with nothing to do no longer lists every message file.** A sync records the modification time of each folder of message files and next time lists only the folders where it has moved, which is where a message was added, removed or renamed. On a store of 200,000 messages a no-change sync takes about 0.06 s; listing the files alone took about 5 s. `apple-mail-mcp sync --full` lists every folder, and also retries files that could not be indexed: such a file is otherwise looked at again when its folder next changes, not on every sync. The first sync after upgrading lists everything once. (#84)
 - **Schema v6 re-indexes on upgrade.** Rows indexed before the fix hold collapsed mailbox names, which yields silently wrong search results. The first sync that can read `~/Library/Mail` clears the index and rebuilds it from disk, atomically and only once however many processes have the index open. A process that cannot sync, such as a server without Full Disk Access or a CLI `search`, leaves the index as it is. Searches are incomplete until that sync finishes. Restart every MCP client after upgrading: a 0.5.2 server left running does not know about full paths.
 - **`exclude_mailboxes` leaves nested mailboxes out of the index too.** The default `["Drafts"]` now also skips `[Gmail]/Drafts` when indexing, by the same rule search uses to hide it, ignoring case. The index only skipped a top-level mailbox of exactly that name.
 

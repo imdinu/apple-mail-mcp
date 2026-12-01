@@ -35,6 +35,7 @@ from .mailbox_resolver import (
     resolve_for_identity,
 )
 from .schema import (
+    DISK_DIRS_SQL,
     INSERT_EMAIL_SQL,
     init_database,
     insert_attachments,
@@ -455,9 +456,14 @@ class IndexManager:
         capped_mailboxes: set[tuple[str, str]] = set()
         total_indexed = 0
 
+        conn.executescript(DISK_DIRS_SQL)
+
         # Clear existing data for rebuild
         conn.execute("DELETE FROM attachments")
         conn.execute("DELETE FROM emails")
+        # The record of unchanged directories describes the rows just
+        # deleted; the sync after this build lists everything once.
+        conn.execute("DELETE FROM disk_dirs")
         # sync_state stays: it names the mailboxes for the resolver
         # while the rows are away. The loop below overwrites each
         # entry, and the next sync drops the ones that are gone.
@@ -633,6 +639,7 @@ class IndexManager:
     def sync_updates(
         self,
         progress_callback: Callable[[int, int | None, str], None] | None = None,
+        full: bool = False,
     ) -> int:
         """
         Sync index with disk using state reconciliation.
@@ -647,6 +654,9 @@ class IndexManager:
 
         Args:
             progress_callback: Optional callback(current, total, message)
+            full: List every message directory. By default only those
+                whose modification time moved since the last sync are
+                listed (#84).
 
         Returns:
             Number of changes (added + deleted + moved)
@@ -678,6 +688,7 @@ class IndexManager:
             mail_dir,
             progress_callback,
             exclude_account_uuids=exclude_account_uuids,
+            full=full,
         )
         # Heal indexes written before REPLACE fired the delete trigger.
         # Best-effort: the reconcile above has already committed, so a

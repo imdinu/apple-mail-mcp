@@ -29,6 +29,7 @@ import binascii
 import email
 import logging
 import mimetypes
+import os
 import plistlib
 import quopri
 import re
@@ -46,7 +47,7 @@ from .mailbox_resolver import excludes_mailbox, normalize_mailbox
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 # Mail.app version folder (V10 for macOS Catalina+)
 # Deprecated: use find_mail_directory() which auto-detects.
@@ -1302,15 +1303,125 @@ def iter_disk_inventory(
     or unparseable names are skipped silently. ``exclude_account_uuids``
     skips whole accounts (see :func:`scan_emlx_files`).
     """
-    for emlx_path in scan_emlx_files(
+    for message_dir in walk_message_dirs(
         mail_dir, exclude_account_uuids=exclude_account_uuids
     ):
-        try:
-            msg_id = extract_message_id(emlx_path)
-            account, mailbox = _infer_account_mailbox(emlx_path, mail_dir)
-        except (ValueError, AttributeError):
+        yield from message_dir.entries or ()
+
+
+@dataclass(frozen=True)
+class MessageDir:
+    """One directory of the Mail store that holds message files.
+
+    Attributes:
+        path: The directory, as a string below the walked root
+        mtime_ns: Its modification time when the walk reached it
+        leaf: It holds no subdirectories, so its own modification time
+            covers everything below it
+        entries: ``(account, mailbox, message_id, path)`` per message
+            file, or None when the caller's ``unchanged`` test passed
+            and the directory was not listed
+    """
+
+    path: str
+    mtime_ns: int
+    leaf: bool
+    entries: list[tuple[str, str, int, str]] | None
+
+
+def walk_message_dirs(
+    mail_dir: Path,
+    exclude_account_uuids: set[str] | None = None,
+    exclude_mailboxes: set[str] | None = None,
+    unchanged: Callable[[str, int], bool] | None = None,
+) -> Iterator[MessageDir]:
+    """Walk the Mail store one directory at a time (#84).
+
+    Yields the same files as :func:`iter_disk_inventory`, grouped by
+    directory, with the same exclusions. Before a directory is listed,
+    ``unchanged(path, mtime_ns)`` may claim it: it is then yielded with
+    ``entries=None`` and not opened. Most of a store's files sit in
+    directories that have not changed since the last sync, so a caller
+    that remembers modification times avoids listing them.
+
+    A claimed directory is not descended into; claim only directories
+    recorded as leaves.
+
+    Args:
+        mail_dir: Path to ~/Library/Mail/V10/
+        exclude_account_uuids: Account directories to skip entirely
+        exclude_mailboxes: Mailbox names to skip (see
+            :func:`scan_emlx_files`). Uses the configured value if None.
+        unchanged: Test deciding whether a directory can be skipped
+    """
+    if exclude_mailboxes is None:
+        from ..config import get_index_exclude_mailboxes
+
+        exclude_mailboxes = get_index_exclude_mailboxes()
+    wants = [normalize_mailbox(name) for name in exclude_mailboxes]
+    root = str(mail_dir)
+
+    try:
+        top = list(os.scandir(root))
+    except FileNotFoundError:
+        return
+    stack: list[tuple[str, int]] = []
+    files_at_root = False
+    for entry in top:
+        if entry.is_dir(follow_symlinks=False):
+            if exclude_account_uuids and entry.name in exclude_account_uuids:
+                continue
+            stack.append((entry.path, _mtime_ns(entry)))
+        elif entry.name.endswith(".emlx"):
+            files_at_root = True
+    if files_at_root:
+        stack.append((root, 0))
+
+    while stack:
+        path, mtime_ns = stack.pop()
+        if unchanged is not None and path != root and unchanged(path, mtime_ns):
+            yield MessageDir(path, mtime_ns, leaf=True, entries=None)
             continue
-        yield (account, mailbox, msg_id, str(emlx_path))
+
+        names: list[str] = []
+        leaf = True
+        try:
+            with os.scandir(path) as listing:
+                for entry in listing:
+                    if entry.name.endswith(".emlx"):
+                        names.append(entry.name)
+                    elif entry.is_dir(follow_symlinks=False):
+                        leaf = False
+                        if path != root:
+                            stack.append((entry.path, _mtime_ns(entry)))
+        except OSError:
+            # Removed or made unreadable while walking: nothing to
+            # report, and its rows then count as deleted.
+            continue
+        if not names:
+            continue
+
+        account, mailbox = _infer_account_mailbox(
+            Path(path, names[0]), mail_dir
+        )
+        if wants and excludes_mailbox(normalize_mailbox(mailbox), wants):
+            continue
+        entries: list[tuple[str, str, int, str]] = []
+        for name in names:
+            try:
+                msg_id = int(name.split(".")[0])
+            except ValueError:
+                continue
+            entries.append((account, mailbox, msg_id, f"{path}/{name}"))
+        if entries:
+            yield MessageDir(path, mtime_ns, leaf=leaf, entries=entries)
+
+
+def _mtime_ns(entry: os.DirEntry[str]) -> int:
+    try:
+        return entry.stat(follow_symlinks=False).st_mtime_ns
+    except OSError:
+        return 0
 
 
 def get_disk_inventory(

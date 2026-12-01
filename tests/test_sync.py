@@ -583,3 +583,329 @@ class TestSyncIsolatesHostileFiles:
             "SELECT mailbox, last_sync, message_count FROM sync_state"
         ).fetchall()
         assert [tuple(row) for row in known] == [("INBOX", None, 0)]
+
+
+class TestFolderGate:
+    """A sync lists only the message directories whose modification
+    time moved since the last one (#84)."""
+
+    @pytest.fixture
+    def sync_db(self, tmp_path: Path):
+        conn = sqlite3.connect(tmp_path / "gate.db")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(get_schema_sql())
+        conn.execute(
+            "INSERT INTO schema_version (version) VALUES (?)",
+            (SCHEMA_VERSION,),
+        )
+        conn.commit()
+        yield conn
+        conn.close()
+
+    @pytest.fixture
+    def mail_dir(self, tmp_path: Path) -> Path:
+        mail_dir = tmp_path / "Mail" / "V10"
+        mail_dir.mkdir(parents=True)
+        return mail_dir
+
+    @pytest.fixture(autouse=True)
+    def _no_cap(self):
+        with patch(
+            "apple_mail_mcp.index.sync.get_index_max_emails", return_value=None
+        ):
+            yield
+
+    def _emlx(self, mail_dir: Path, mailbox: str, msg_id: int) -> Path:
+        messages = mail_dir / "acc" / f"{mailbox}.mbox" / "Data" / "Messages"
+        messages.mkdir(parents=True, exist_ok=True)
+        path = messages / f"{msg_id}.emlx"
+        path.write_bytes(b"100\nFrom: a@b.c\nSubject: Test\n\nBody text")
+        return path
+
+    def _settle(self, mail_dir: Path) -> None:
+        """Age every directory past the window in which a sync will
+        not yet record a modification time."""
+        import os
+        import time
+
+        old = time.time() - 60
+        for root, _dirs, _files in os.walk(mail_dir):
+            os.utime(root, (old, old))
+
+    def _sync(self, conn, mail_dir, **kwargs) -> tuple[SyncResult, list[str]]:
+        """Run a sync; also return the Messages directories it listed."""
+        from apple_mail_mcp.index import disk
+
+        listed: list[str] = []
+        real_scandir = disk.os.scandir
+
+        def scandir(path):
+            if str(path).endswith("Messages"):
+                listed.append(Path(path).parts[-3])
+            return real_scandir(path)
+
+        with patch.object(disk.os, "scandir", scandir):
+            result = sync_from_disk(conn, mail_dir, **kwargs)
+        return result, sorted(listed)
+
+    def _ids(self, conn) -> list[int]:
+        rows = conn.execute("SELECT message_id FROM emails ORDER BY 1")
+        return [r[0] for r in rows]
+
+    def test_unchanged_directories_are_not_listed_again(
+        self, sync_db, mail_dir
+    ):
+        self._emlx(mail_dir, "INBOX", 1)
+        self._emlx(mail_dir, "Sent", 2)
+        self._settle(mail_dir)
+
+        first, listed = self._sync(sync_db, mail_dir)
+        assert first.added == 2
+        assert listed == ["INBOX.mbox", "Sent.mbox"]
+
+        second, listed = self._sync(sync_db, mail_dir)
+        assert second.total_changes == 0
+        assert listed == []
+        assert self._ids(sync_db) == [1, 2]
+
+    def test_only_the_changed_directory_is_listed(self, sync_db, mail_dir):
+        self._emlx(mail_dir, "INBOX", 1)
+        gone = self._emlx(mail_dir, "Sent", 2)
+        self._emlx(mail_dir, "Archive", 3)
+        self._settle(mail_dir)
+        self._sync(sync_db, mail_dir)
+
+        self._emlx(mail_dir, "INBOX", 4)
+        gone.unlink()
+        result, listed = self._sync(sync_db, mail_dir)
+
+        assert (result.added, result.deleted) == (1, 1)
+        assert listed == ["INBOX.mbox", "Sent.mbox"]
+        assert self._ids(sync_db) == [1, 3, 4]
+
+    def test_removed_mailbox_loses_its_rows(self, sync_db, mail_dir):
+        import shutil
+
+        self._emlx(mail_dir, "INBOX", 1)
+        self._emlx(mail_dir, "Old", 2)
+        self._settle(mail_dir)
+        self._sync(sync_db, mail_dir)
+
+        shutil.rmtree(mail_dir / "acc" / "Old.mbox")
+        result, _ = self._sync(sync_db, mail_dir)
+
+        assert result.deleted == 1
+        assert self._ids(sync_db) == [1]
+
+    def test_rows_without_a_file_go_even_when_directories_are_unchanged(
+        self, sync_db, mail_dir
+    ):
+        """Rows outside every unchanged directory are still compared:
+        one with no path, one whose path sorts before the store and one
+        after it."""
+        self._emlx(mail_dir, "INBOX", 1)
+        self._emlx(mail_dir, "Sent", 2)
+        self._settle(mail_dir)
+        self._sync(sync_db, mail_dir)
+        for msg_id, path in [(7, None), (8, "/a/gone.emlx"), (9, "~/z.emlx")]:
+            sync_db.execute(
+                "INSERT INTO emails (message_id, account, mailbox, emlx_path) "
+                "VALUES (?, 'acc', 'Ghost', ?)",
+                (msg_id, path),
+            )
+        sync_db.commit()
+
+        result, listed = self._sync(sync_db, mail_dir)
+
+        assert listed == []
+        assert result.deleted == 3
+        assert self._ids(sync_db) == [1, 2]
+
+    def test_directory_is_listed_again_when_the_index_lost_a_row(
+        self, sync_db, mail_dir
+    ):
+        """The recorded time vouches for the directory, not for the
+        index: a row gone from the index must come back."""
+        self._emlx(mail_dir, "INBOX", 1)
+        self._emlx(mail_dir, "INBOX", 2)
+        self._settle(mail_dir)
+        self._sync(sync_db, mail_dir)
+        sync_db.execute("DELETE FROM emails WHERE message_id = 2")
+        sync_db.commit()
+
+        result, listed = self._sync(sync_db, mail_dir)
+
+        assert result.added == 1
+        assert listed == ["INBOX.mbox"]
+        assert self._ids(sync_db) == [1, 2]
+
+    def test_recently_changed_directory_is_not_trusted_yet(
+        self, sync_db, mail_dir
+    ):
+        """A file added in the same instant as the walk could be missed
+        if the time were recorded at once."""
+        self._emlx(mail_dir, "INBOX", 1)
+
+        self._sync(sync_db, mail_dir)
+        _, listed = self._sync(sync_db, mail_dir)
+
+        assert listed == ["INBOX.mbox"]
+
+    def test_full_lists_everything(self, sync_db, mail_dir):
+        self._emlx(mail_dir, "INBOX", 1)
+        self._settle(mail_dir)
+        self._sync(sync_db, mail_dir)
+
+        _, listed = self._sync(sync_db, mail_dir, full=True)
+
+        assert listed == ["INBOX.mbox"]
+
+    def test_unindexable_file_is_retried_by_a_full_sync_only(
+        self, sync_db, mail_dir
+    ):
+        self._emlx(mail_dir, "INBOX", 1)
+        bad = self._emlx(mail_dir, "INBOX", 2)
+        bad.write_bytes(b"not an emlx file")
+        self._settle(mail_dir)
+        first, _ = self._sync(sync_db, mail_dir)
+        assert self._ids(sync_db) == [1]
+        tried = first.added + first.errors
+
+        again, listed = self._sync(sync_db, mail_dir)
+        assert listed == []
+        assert again.added + again.errors == 0
+
+        retried, _ = self._sync(sync_db, mail_dir, full=True)
+        assert retried.added + retried.errors <= tried
+        assert self._ids(sync_db) == [1]
+
+    def test_changed_cap_lists_everything(self, sync_db, mail_dir):
+        for msg_id in (1, 2, 3):
+            self._emlx(mail_dir, "INBOX", msg_id)
+        self._settle(mail_dir)
+        with patch(
+            "apple_mail_mcp.index.sync.get_index_max_emails", return_value=2
+        ):
+            self._sync(sync_db, mail_dir)
+            assert len(self._ids(sync_db)) == 2
+            _, listed = self._sync(sync_db, mail_dir)
+            assert listed == []
+
+        result, listed = self._sync(sync_db, mail_dir)
+
+        assert listed == ["INBOX.mbox"]
+        assert result.added == 1
+        assert self._ids(sync_db) == [1, 2, 3]
+
+    def test_newly_excluded_account_loses_its_rows(self, sync_db, mail_dir):
+        self._emlx(mail_dir, "INBOX", 1)
+        self._settle(mail_dir)
+        self._sync(sync_db, mail_dir)
+
+        result, listed = self._sync(
+            sync_db, mail_dir, exclude_account_uuids={"acc"}
+        )
+
+        assert listed == []
+        assert result.deleted == 1
+        assert self._ids(sync_db) == []
+
+    def test_directory_holding_subdirectories_is_always_listed(
+        self, sync_db, mail_dir
+    ):
+        """Its own time says nothing about what lies below it."""
+        self._emlx(mail_dir, "INBOX", 1)
+        messages = mail_dir / "acc" / "INBOX.mbox" / "Data" / "Messages"
+        nested = messages / "Messages"
+        nested.mkdir()
+        (nested / "2.emlx").write_bytes(
+            b"100\nFrom: a@b.c\nSubject: Test\n\nBody text"
+        )
+        self._settle(mail_dir)
+        self._sync(sync_db, mail_dir)
+        assert self._ids(sync_db) == [1, 2]
+
+        (nested / "2.emlx").unlink()
+        import os
+        import time
+
+        old = time.time() - 30
+        os.utime(nested, (old, old))
+        result, _ = self._sync(sync_db, mail_dir)
+
+        assert result.deleted == 1
+        assert self._ids(sync_db) == [1]
+
+    def test_upgrade_drops_the_record(self, tmp_path):
+        from apple_mail_mcp.index.schema import init_database
+
+        path = tmp_path / "v5.db"
+        conn = init_database(path)
+        conn.execute("UPDATE schema_version SET version = 5")
+        conn.execute(
+            "INSERT INTO disk_dirs (path, mtime_ns, indexed) "
+            "VALUES ('/x/Messages', 1, 3)"
+        )
+        conn.commit()
+        conn.close()
+
+        conn = init_database(path)
+        assert conn.execute("SELECT COUNT(*) FROM disk_dirs").fetchone()[0] == 0
+        conn.close()
+
+
+class TestWalkMessageDirs:
+    def test_finds_the_same_files_as_the_flat_inventory(self, tmp_path):
+        from apple_mail_mcp.index.disk import (
+            _infer_account_mailbox,
+            extract_message_id,
+            scan_emlx_files,
+            walk_message_dirs,
+        )
+
+        def flat_inventory(mail_dir, accounts):
+            """The inventory by the plain recursive file search."""
+            for path in scan_emlx_files(
+                mail_dir, exclude_account_uuids=accounts
+            ):
+                try:
+                    msg_id = extract_message_id(path)
+                except ValueError:
+                    continue
+                account, mailbox = _infer_account_mailbox(path, mail_dir)
+                yield (account, mailbox, msg_id, str(path))
+
+        mail_dir = tmp_path / "V10"
+        layout = [
+            "acc1/INBOX.mbox/Data/Messages/1.emlx",
+            "acc1/INBOX.mbox/Data/Messages/2.partial.emlx",
+            "acc1/INBOX.mbox/Junk.mbox/STORE/Data/1/2/Messages/3.emlx",
+            "acc1/[Gmail].mbox/All Mail.mbox/Data/Messages/4.emlx",
+            "acc1/[Gmail].mbox/Drafts.mbox/Data/Messages/5.emlx",
+            "acc1/Drafts.mbox/Data/Messages/6.emlx",
+            "acc2/Work/Projects.mbox/Data/Messages/7.emlx",
+            "acc2/INBOX.mbox/Data/Messages/notes.emlx",
+            "acc2/INBOX.mbox/Data/Messages/8.txt",
+            "hidden/INBOX.mbox/Data/Messages/9.emlx",
+        ]
+        for rel in layout:
+            path = mail_dir / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+
+        for accounts in (None, {"hidden"}):
+            flat = sorted(flat_inventory(mail_dir, accounts))
+            walked = sorted(
+                entry
+                for message_dir in walk_message_dirs(
+                    mail_dir, exclude_account_uuids=accounts
+                )
+                for entry in message_dir.entries or []
+            )
+            assert walked == flat
+            assert len(flat) == (5 if accounts else 6)
+
+    def test_missing_store_yields_nothing(self, tmp_path):
+        from apple_mail_mcp.index.disk import walk_message_dirs
+
+        assert list(walk_message_dirs(tmp_path / "absent")) == []

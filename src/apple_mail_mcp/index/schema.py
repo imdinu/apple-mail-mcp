@@ -174,9 +174,29 @@ def create_connection(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+# Message directories as the last sync left them (#84). A directory's
+# modification time moves when a file is added to it, removed from it
+# or renamed in it, so a sync lists only the directories whose time has
+# moved and takes the rest from the index. ``indexed`` is how many rows
+# the index held for the directory at that moment: a different count
+# later means the two have drifted and the directory is listed again.
+# The row with an empty path keeps the per-mailbox cap the sync ran
+# with.
+DISK_DIRS_SQL = """
+CREATE TABLE IF NOT EXISTS disk_dirs (
+    path TEXT PRIMARY KEY,
+    mtime_ns INTEGER NOT NULL,
+    indexed INTEGER NOT NULL
+) WITHOUT ROWID;
+"""
+
+
 def get_schema_sql() -> str:
     """Return the complete schema creation SQL."""
-    return """
+    return _SCHEMA_SQL + DISK_DIRS_SQL
+
+
+_SCHEMA_SQL = """
 -- Schema version tracking
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER PRIMARY KEY
@@ -458,6 +478,7 @@ def _run_migrations(
             DROP TABLE IF EXISTS emails;
             DROP TABLE IF EXISTS sync_state;
             DROP TABLE IF EXISTS failed_index_jobs;
+            DROP TABLE IF EXISTS disk_dirs;
         """,
         )
         _execute_script(conn, get_schema_sql())

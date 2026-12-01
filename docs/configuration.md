@@ -266,6 +266,7 @@ apple-mail-mcp --watch      # Run with real-time index updates
 apple-mail-mcp init         # Write a config.toml template
 apple-mail-mcp index        # Build search index from disk
 apple-mail-mcp sync         # Apply what changed since the last sync
+apple-mail-mcp sync --full  # Same, listing every message folder
 apple-mail-mcp status       # Show index statistics and the index writer
 apple-mail-mcp rebuild      # Force rebuild index
 apple-mail-mcp search       # Search emails (JSON output)

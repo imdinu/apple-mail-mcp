@@ -513,12 +513,22 @@ def cli_sync(
         bool,
         cyclopts.Parameter(name=["--verbose", "-v"], help="Show progress"),
     ] = False,
+    full: Annotated[
+        bool,
+        cyclopts.Parameter(
+            name="--full",
+            help="List every message folder, not only the changed ones",
+        ),
+    ] = False,
 ) -> None:
     """
     Bring the search index up to date with the mail on disk.
 
     Applies what changed since the last sync — new, deleted and moved
     messages — which takes seconds where `index` re-reads every message.
+    It lists only the message folders whose modification time has moved
+    since the last sync. `--full` lists all of them, which also retries
+    files that could not be indexed before.
 
     IMPORTANT: Requires Full Disk Access permission for Terminal.
     Grant access in System Settings → Privacy & Security → Full Disk Access.
@@ -547,7 +557,8 @@ def cli_sync(
 
         try:
             changes = manager.sync_updates(
-                progress_callback=progress if verbose else None
+                progress_callback=progress if verbose else None,
+                full=full,
             )
         except Exception as e:
             print(f"\n✗ Error: {e}", file=sys.stderr)

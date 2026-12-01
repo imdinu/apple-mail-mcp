@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +23,7 @@ from .disk import EmlxParseError
 from .mailbox_resolver import GLOBAL_SYNC_ACCOUNT
 from .schema import (
     CLEAR_PARSE_FAILURE_SQL,
+    DISK_DIRS_SQL,
     INSERT_EMAIL_SQL,
     RECORD_PARSE_FAILURE_SQL,
     email_to_row,
@@ -112,6 +114,7 @@ def sync_from_disk(
     mail_dir: Path,
     progress_callback: Callable[[int, int | None, str], None] | None = None,
     exclude_account_uuids: set[str] | None = None,
+    full: bool = False,
 ) -> SyncResult:
     """
     Sync index with disk using state reconciliation.
@@ -132,6 +135,7 @@ def sync_from_disk(
             mail_dir,
             progress_callback,
             exclude_account_uuids=exclude_account_uuids,
+            full=full,
         )
     except BaseException:
         with contextlib.suppress(sqlite3.Error):
@@ -139,11 +143,99 @@ def sync_from_disk(
         raise
 
 
+# How long a directory's modification time must have been still before
+# a sync records it.
+_SETTLE_NS = 2_000_000_000
+
+
+def _dir_range(path: str) -> tuple[str, str]:
+    """Bounds of ``emlx_path`` for files in ``path``: "/" up to "0",
+    the character after it."""
+    return path + "/", path + "0"
+
+
+def _indexed_in_dir(conn: sqlite3.Connection, path: str) -> int:
+    lo, hi = _dir_range(path)
+    return conn.execute(
+        "SELECT COUNT(*) FROM emails WHERE emlx_path >= ? AND emlx_path < ?",
+        (lo, hi),
+    ).fetchone()[0]
+
+
+def _rows_missing_from_disk(
+    conn: sqlite3.Connection, kept: list[tuple[str, str]]
+) -> list[sqlite3.Row]:
+    """Indexed rows with no file in ``disk_inventory_temp``, leaving
+    out rows whose path falls in one of the ``kept`` ranges.
+
+    The ranges are disjoint (each is one leaf directory), so the rows
+    outside them are the stretches of ``emlx_path`` between one range
+    and the next. Reading those stretches through the path index costs
+    what they hold, not what the whole index holds.
+    """
+    missing = """
+        SELECT e.account, e.mailbox, e.message_id
+        FROM emails e
+        LEFT JOIN disk_inventory_temp t ON
+            t.account = e.account AND
+            t.mailbox = e.mailbox AND
+            t.message_id = e.message_id
+        WHERE t.message_id IS NULL
+    """
+    if not kept:
+        return list(conn.execute(missing))
+
+    rows = list(conn.execute(missing + " AND e.emlx_path IS NULL"))
+    between = missing + " AND e.emlx_path >= ? AND e.emlx_path < ?"
+    start = ""
+    for lo, hi in sorted(kept):
+        if start < lo:
+            rows.extend(conn.execute(between, (start, lo)))
+        start = hi
+    rows.extend(conn.execute(missing + " AND e.emlx_path >= ?", (start,)))
+    return rows
+
+
+def _forget_missing_mailboxes(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """DELETE FROM sync_state
+           WHERE account != ?
+             AND NOT EXISTS (
+                 SELECT 1 FROM disk_inventory_temp t
+                 WHERE t.account = sync_state.account
+                   AND t.mailbox = sync_state.mailbox)
+             AND NOT EXISTS (
+                 SELECT 1 FROM emails e
+                 WHERE e.account = sync_state.account
+                   AND e.mailbox = sync_state.mailbox)""",
+        (GLOBAL_SYNC_ACCOUNT,),
+    )
+
+
+def _recorded_dirs(
+    conn: sqlite3.Connection, cap_mark: int
+) -> dict[str, tuple[int, int]]:
+    """Directories as the last sync recorded them, or nothing if that
+    sync ran with a different per-mailbox cap: files it passed over may
+    now fit, and only a listing finds them."""
+    recorded = {
+        path: (mtime_ns, indexed)
+        for path, mtime_ns, indexed in conn.execute(
+            "SELECT path, mtime_ns, indexed FROM disk_dirs"
+        )
+    }
+    mark = recorded.pop("", None)
+    if mark is None or mark[0] != cap_mark:
+        return {}
+    return recorded
+
+
 def _reconcile(
     conn: sqlite3.Connection,
     mail_dir: Path,
     progress_callback: Callable[[int, int | None, str], None] | None = None,
     exclude_account_uuids: set[str] | None = None,
+    full: bool = False,
 ) -> SyncResult:
     """
     Sync index with disk using state reconciliation.
@@ -162,10 +254,20 @@ def _reconcile(
     full mailbox inventory. This matters at 200K+ emails where the
     Python-dict approach used 50-100 MB.
 
+    Listing every message file is what a sync with nothing to do
+    spends its time on (#84). A directory's modification time moves
+    whenever a file is added, removed or renamed in it, so the walk
+    lists only directories whose time differs from the one recorded in
+    ``disk_dirs`` and takes the files of the others from the index.
+    A file that could not be indexed (unparseable, over the per-mailbox
+    cap) is therefore looked at again when its directory next changes
+    or on a full sync, not on every sync.
+
     Args:
         conn: Database connection
         mail_dir: Path to ~/Library/Mail/V10/
         progress_callback: Optional callback(current, total, message)
+        full: List every directory, whatever was recorded
         exclude_account_uuids: Account UUIDs to skip during the disk
             walk. Their files never enter the temp table, so any rows
             already in the index for a newly-excluded account are
@@ -175,7 +277,7 @@ def _reconcile(
     Returns:
         SyncResult with counts of added/deleted/moved emails
     """
-    from .disk import iter_disk_inventory, parse_emlx
+    from .disk import parse_emlx, walk_message_dirs
 
     if progress_callback:
         progress_callback(0, None, "Scanning disk inventory...")
@@ -193,29 +295,61 @@ def _reconcile(
         ) WITHOUT ROWID;
         DELETE FROM disk_inventory_temp;
     """)
+    conn.executescript(DISK_DIRS_SQL)
+
+    max_per_mailbox = get_index_max_emails()
+    cap_mark = -1 if max_per_mailbox is None else max_per_mailbox
+    recorded = {} if full else _recorded_dirs(conn, cap_mark)
+    # A change in the same instant as the walk could be missed if the
+    # time were recorded now; such a directory is listed again next
+    # time instead.
+    settled_before = time.time_ns() - _SETTLE_NS
+
+    def unchanged(path: str, mtime_ns: int) -> bool:
+        known = recorded.get(path)
+        if known is None or known[0] != mtime_ns:
+            return False
+        # The index must still hold what it held when the time was
+        # recorded, or rows would be taken on trust that are not there.
+        return _indexed_in_dir(conn, path) == known[1]
 
     INSERT_TEMP_SQL = (
         "INSERT OR REPLACE INTO disk_inventory_temp "
         "(account, mailbox, message_id, emlx_path) VALUES (?, ?, ?, ?)"
     )
-    BATCH_SIZE = 1000
-    batch: list[tuple[str, str, int, str]] = []
     inserted = 0
-    for entry in iter_disk_inventory(
-        mail_dir, exclude_account_uuids=exclude_account_uuids
+    reported = 0
+    kept_dirs: list[tuple[str, int, int]] = []
+    listed_dirs: list[tuple[str, int]] = []
+    for message_dir in walk_message_dirs(
+        mail_dir,
+        exclude_account_uuids=exclude_account_uuids,
+        unchanged=unchanged,
     ):
-        batch.append(entry)
-        if len(batch) >= BATCH_SIZE:
-            conn.executemany(INSERT_TEMP_SQL, batch)
-            inserted += len(batch)
-            batch.clear()
-            if progress_callback and inserted % 5000 == 0:
-                progress_callback(
-                    inserted, None, f"Scanned {inserted} files..."
+        if message_dir.entries is None:
+            # Its files are the rows the index already holds: nothing
+            # to compare, so they stay out of the diff below.
+            kept_dirs.append(
+                (
+                    message_dir.path,
+                    message_dir.mtime_ns,
+                    recorded[message_dir.path][1],
                 )
-    if batch:
-        conn.executemany(INSERT_TEMP_SQL, batch)
-        inserted += len(batch)
+            )
+        else:
+            conn.executemany(INSERT_TEMP_SQL, message_dir.entries)
+            inserted += len(message_dir.entries)
+            if message_dir.leaf and message_dir.mtime_ns < settled_before:
+                listed_dirs.append((message_dir.path, message_dir.mtime_ns))
+        if progress_callback and inserted - reported >= 5000:
+            reported = inserted
+            progress_callback(inserted, None, f"Scanned {inserted} files...")
+
+    logger.info(
+        "Disk walk: %d directories listed, %d unchanged",
+        len(listed_dirs),
+        len(kept_dirs),
+    )
 
     # Name every mailbox on disk before the first message is stored.
     # The mailbox resolver reads these names, so a mailbox whose rows
@@ -244,25 +378,21 @@ def _reconcile(
         """)
     )
 
-    # DELETED: in DB, not in disk
-    deleted_rows = list(
-        conn.execute("""
-            SELECT e.account, e.mailbox, e.message_id
-            FROM emails e
-            LEFT JOIN disk_inventory_temp t ON
-                t.account = e.account AND
-                t.mailbox = e.mailbox AND
-                t.message_id = e.message_id
-            WHERE t.message_id IS NULL
-        """)
+    # DELETED: in DB, not in disk. Rows in unchanged directories are
+    # not candidates; everything else is, including rows of directories
+    # the walk never reached because they are gone.
+    deleted_rows = _rows_missing_from_disk(
+        conn, [_dir_range(path) for path, _, _ in kept_dirs]
     )
 
-    # MOVED: in both, paths differ (and DB had a non-NULL path to begin with)
+    # MOVED: in both, paths differ (and DB had a non-NULL path to begin
+    # with). CROSS JOIN keeps the listed files as the driving side:
+    # they are few when most directories are unchanged.
     moved_rows = list(
         conn.execute("""
             SELECT t.account, t.mailbox, t.message_id, t.emlx_path
             FROM disk_inventory_temp t
-            INNER JOIN emails e ON
+            CROSS JOIN emails e ON
                 e.account = t.account AND
                 e.mailbox = t.mailbox AND
                 e.message_id = t.message_id
@@ -294,7 +424,6 @@ def _reconcile(
     errors = 0
     processed = 0
 
-    max_per_mailbox = get_index_max_emails()
     mailbox_counts: dict[tuple[str, str], int] = {}
 
     # Get current counts per mailbox
@@ -511,21 +640,26 @@ def _reconcile(
             ("_global", "_sync", now, 0),
         )
 
-    # Forget mailboxes that are gone from disk and hold no rows, so
-    # the resolver never offers a name that no longer exists.
-    conn.execute(
-        """DELETE FROM sync_state
-           WHERE account != ?
-             AND NOT EXISTS (
-                 SELECT 1 FROM disk_inventory_temp t
-                 WHERE t.account = sync_state.account
-                   AND t.mailbox = sync_state.mailbox)
-             AND NOT EXISTS (
-                 SELECT 1 FROM emails e
-                 WHERE e.account = sync_state.account
-                   AND e.mailbox = sync_state.mailbox)""",
-        (GLOBAL_SYNC_ACCOUNT,),
+    # Record the directories as this sync leaves them. Counted after
+    # the changes above, so the count is what the next sync will find.
+    conn.execute("DELETE FROM disk_dirs")
+    conn.executemany(
+        "INSERT INTO disk_dirs (path, mtime_ns, indexed) VALUES (?, ?, ?)",
+        [
+            *kept_dirs,
+            *(
+                (path, mtime_ns, _indexed_in_dir(conn, path))
+                for path, mtime_ns in listed_dirs
+            ),
+            ("", cap_mark, 0),
+        ],
     )
+
+    # Forget mailboxes that are gone from disk and hold no rows, so
+    # the resolver never offers a name that no longer exists. Only a
+    # walk that listed every directory knows which those are.
+    if not kept_dirs:
+        _forget_missing_mailboxes(conn)
 
     # Free the temp table contents so a long-lived connection doesn't
     # keep the temp pages around between syncs.

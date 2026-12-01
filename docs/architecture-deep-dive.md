@@ -292,16 +292,20 @@ All four strategies return an **identical response schema** — the caller never
 The index stays current through **state reconciliation** — comparing the filesystem against the database to find what changed:
 
 ```
-Server startup / apple-mail-mcp index
-  → get_disk_inventory()     # Walk ~/Library/Mail/V10/, extract (account, mailbox, id) from paths
-  → get_db_inventory()       # Query SQLite for existing (account, mailbox, id, path) tuples
-  → Calculate diff:
+Server startup / apple-mail-mcp sync
+  → walk_message_dirs()      # Walk ~/Library/Mail/V10/ one folder at a time
+      folder time unchanged  → skip it; its files are the rows already indexed
+      folder time moved      → list it: (account, mailbox, id, path) per file
+  → Compare the listed files with the index:
       NEW:     on disk, not in DB → parse_emlx() → INSERT
       DELETED: in DB, not on disk → DELETE from DB
       MOVED:   same ID, different path → parse_emlx() → REPLACE
+  → Record each folder's modification time in disk_dirs
 ```
 
-This is **12x faster** than the old JXA-based sync (which timed out at 60s for large mailboxes) because filesystem walking (`os.scandir` / `Path.rglob`) is a local kernel operation — no IPC to Mail.app needed.
+A folder's modification time moves whenever a file is added to it, removed from it or renamed in it. The sync records that time for every folder of message files, together with the number of rows the index holds for the folder, and the next sync lists only the folders where either has changed. A sync with nothing to do reads one timestamp per folder and no file names: about 0.06 s for 200,000 messages, against 1.3 s when every folder is listed.
+
+Three cases always get a full listing: a folder changed within the last two seconds (so a file written during the walk is not missed), a folder that holds subfolders (its own time says nothing about them), and any sync after the per-mailbox cap changed. `apple-mail-mcp sync --full` lists everything on request, which also retries files that could not be indexed; such a file is otherwise looked at again when its folder next changes.
 
 The `--watch` flag enables real-time updates via [`watchfiles`](https://watchfiles.helpmanual.io/) (a Rust-based file watcher), which monitors the Mail directory for new/changed `.emlx` files and indexes them incrementally.
 
