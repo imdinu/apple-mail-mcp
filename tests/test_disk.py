@@ -2283,3 +2283,26 @@ class TestHeaderDecodingFoldedWords:
             {"name": "Müller, J", "address": "jm@example.de"},
         ]
         assert result.cc == [{"name": "Café", "address": "cafe@example.fr"}]
+
+
+def test_inline_part_named_like_an_attachment_stays_in_the_body():
+    """Only the disposition marks an attachment; a filename that
+    contains the word does not."""
+    import email
+
+    from apple_mail_mcp.index.disk import _extract_body_text
+
+    msg = email.message_from_bytes(
+        b"MIME-Version: 1.0\r\n"
+        b'Content-Type: multipart/mixed; boundary="b"\r\n\r\n'
+        b"--b\r\n"
+        b"Content-Type: text/plain\r\n"
+        b'Content-Disposition: inline; filename="attachment-notes.txt"\r\n'
+        b"\r\nThe body.\r\n"
+        b"--b\r\n"
+        b"Content-Type: text/plain\r\n"
+        b'Content-Disposition: attachment; filename="log.txt"\r\n'
+        b"\r\nNot the body.\r\n"
+        b"--b--\r\n"
+    )
+    assert _extract_body_text(msg) == "The body."

@@ -724,8 +724,12 @@ def _part_filename(part: email.message.Message) -> str:
 
 
 def _is_attachment(part: email.message.Message) -> bool:
-    """Whether a part is marked as an attachment by its sender."""
-    return "attachment" in str(part.get("Content-Disposition") or "").lower()
+    """Whether a part is marked as an attachment by its sender.
+
+    The disposition itself decides, not the header text: an inline
+    part named "attachment-notes.txt" is still the body.
+    """
+    return part.get_content_disposition() == "attachment"
 
 
 def _estimate_attachment_size(part: email.message.Message) -> int:
