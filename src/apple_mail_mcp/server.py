@@ -1810,6 +1810,7 @@ async def index_status() -> str:
             "db_size_mb": round(stats.db_size_mb, 2),
             "capped_mailboxes": stats.capped_mailboxes,
             "failed_jobs_count": stats.failed_jobs_count,
+            "skipped_files_count": stats.skipped_files_count,
             "last_sync": (
                 stats.last_sync.isoformat() if stats.last_sync else None
             ),

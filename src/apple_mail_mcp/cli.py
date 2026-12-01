@@ -597,6 +597,12 @@ def cli_sync(
                 f"✓ Synced in {elapsed}: {result.added:,} added, "
                 f"{result.deleted:,} deleted, {result.moved:,} moved"
             )
+        if result is not None and result.skipped:
+            print(
+                f"  {result.skipped:,} file(s) skipped (over 25 MB, or "
+                "not a message file) — see 'Skipped' in "
+                "'apple-mail-mcp status'"
+            )
         if result is not None and result.errors:
             print(
                 f"  {result.errors:,} file(s) could not be parsed — "
@@ -655,6 +661,11 @@ def status(
     print(f"Database:     {_format_size(stats.db_size_mb)}")
     if stats.failed_jobs_count > 0:
         print(f"Failed parse: {stats.failed_jobs_count:,} (.emlx files in DLQ)")
+    if stats.skipped_files_count > 0:
+        print(
+            f"Skipped:      {stats.skipped_files_count:,} file(s) not "
+            "indexed (over 25 MB, or not a message file)"
+        )
     if stats.capped_mailboxes > 0:
         print(
             f"Capped:       {stats.capped_mailboxes} mailbox(es) at"

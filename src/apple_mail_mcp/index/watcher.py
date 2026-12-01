@@ -24,9 +24,11 @@ from typing import TYPE_CHECKING
 
 from .disk import (
     EmlxParseError,
+    EmlxSkipped,
     _infer_account_mailbox,
     find_mail_directory,
     parse_emlx,
+    skip_reason,
 )
 from .schema import (
     CLEAR_PARSE_FAILURE_SQL,
@@ -394,6 +396,12 @@ class IndexWatcher:
                 # Record (or clear) the DLQ entry for this path. Doing this
                 # inside the loop iteration keeps the same conn / batch as
                 # the email insert below.
+                if email is None and last_error is None:
+                    # Passed over without an error: too large, or not
+                    # a message file. Recorded with its reason.
+                    reason = skip_reason(path)
+                    if reason is not None:
+                        last_error = EmlxSkipped(reason)
                 if email is None and last_error is not None:
                     try:
                         conn.execute(

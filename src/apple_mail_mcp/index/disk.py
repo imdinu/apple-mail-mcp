@@ -371,6 +371,39 @@ def find_mail_directory() -> Path:
     return mail_dir
 
 
+class EmlxSkipped(Exception):
+    """Why :func:`parse_emlx` passed over a file. Never raised: it
+    carries the reason into the record of files that are not indexed.
+    """
+
+
+def skip_reason(path: Path) -> str | None:
+    """Why :func:`parse_emlx` returns None for ``path``, in words a
+    user can act on; None if the file gives no such reason (or cannot
+    be read to find out).
+    """
+    megabyte = 1024 * 1024
+    try:
+        size = path.stat().st_size
+        if size > MAX_EMLX_SIZE:
+            return (
+                f"larger than {MAX_EMLX_SIZE // megabyte} MB "
+                f"({size / megabyte:.0f} MB)"
+            )
+        with path.open("rb") as f:
+            head = f.read(64)
+    except OSError:
+        return None
+    first_line, newline, _ = head.partition(b"\n")
+    try:
+        if not newline:
+            raise ValueError
+        int(first_line.strip())
+    except ValueError:
+        return "not a message file: no byte count on the first line"
+    return None
+
+
 def parse_emlx(path: Path) -> EmlxEmail | None:
     """
     Parse a single .emlx file.

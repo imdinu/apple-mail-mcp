@@ -68,6 +68,8 @@ class IndexStats:
     attachment_count: int = 0
     disk_email_count: int | None = None
     failed_jobs_count: int = 0
+    # Files passed over as too large or not a message file
+    skipped_files_count: int = 0
     excluded_accounts: list[str] = field(default_factory=list)
 
 
@@ -343,9 +345,14 @@ class IndexManager:
         # The table may not exist on a stale connection still on schema v4
         # — guard with try/except rather than coupling to schema version.
         failed_jobs_count = 0
+        skipped_files_count = 0
         try:
-            cursor = conn.execute("SELECT COUNT(*) FROM failed_index_jobs")
-            failed_jobs_count = cursor.fetchone()[0]
+            cursor = conn.execute(
+                "SELECT COALESCE(SUM(error_type != 'EmlxSkipped'), 0), "
+                "COALESCE(SUM(error_type = 'EmlxSkipped'), 0) "
+                "FROM failed_index_jobs"
+            )
+            failed_jobs_count, skipped_files_count = cursor.fetchone()
         except sqlite3.OperationalError:
             pass
 
@@ -371,6 +378,7 @@ class IndexManager:
             attachment_count=attachment_count,
             disk_email_count=disk_email_count,
             failed_jobs_count=failed_jobs_count,
+            skipped_files_count=skipped_files_count,
             excluded_accounts=excluded_accounts,
         )
 

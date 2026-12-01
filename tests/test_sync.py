@@ -909,3 +909,108 @@ class TestWalkMessageDirs:
         from apple_mail_mcp.index.disk import walk_message_dirs
 
         assert list(walk_message_dirs(tmp_path / "absent")) == []
+
+
+class TestSkippedFilesAreRecorded:
+    """A file the parser passes over without an error — too large, or
+    not a message file — is recorded with its reason, where it used to
+    leave no trace."""
+
+    @pytest.fixture
+    def sync_db(self, tmp_path: Path):
+        conn = sqlite3.connect(tmp_path / "skip.db")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(get_schema_sql())
+        conn.execute(
+            "INSERT INTO schema_version (version) VALUES (?)",
+            (SCHEMA_VERSION,),
+        )
+        conn.commit()
+        yield conn
+        conn.close()
+
+    def _messages(self, tmp_path: Path) -> tuple[Path, Path]:
+        mail_dir = tmp_path / "Mail" / "V10"
+        messages = mail_dir / "acc" / "INBOX.mbox" / "Data" / "Messages"
+        messages.mkdir(parents=True)
+        return mail_dir, messages
+
+    def _recorded(self, conn) -> dict[str, tuple[str, str]]:
+        rows = conn.execute(
+            "SELECT emlx_path, error_type, error_message "
+            "FROM failed_index_jobs"
+        )
+        return {Path(r[0]).name: (r[1], r[2]) for r in rows}
+
+    def test_file_without_a_byte_count(self, sync_db, tmp_path):
+        mail_dir, messages = self._messages(tmp_path)
+        (messages / "1.emlx").write_bytes(b"100\nSubject: Fine\n\nBody")
+        (messages / "2.emlx").write_bytes(b"this is not a message\n")
+        (messages / "3.emlx").write_bytes(b"")
+
+        result = sync_from_disk(sync_db, mail_dir)
+
+        assert (result.added, result.skipped, result.errors) == (1, 2, 0)
+        recorded = self._recorded(sync_db)
+        assert set(recorded) == {"2.emlx", "3.emlx"}
+        kind, reason = recorded["2.emlx"]
+        assert kind == "EmlxSkipped"
+        assert "not a message file" in reason
+
+    def test_file_over_the_size_limit(self, sync_db, tmp_path):
+        from apple_mail_mcp.index import disk
+
+        mail_dir, messages = self._messages(tmp_path)
+        (messages / "1.emlx").write_bytes(
+            b"100\nSubject: Big\n\n" + b"x" * 4096
+        )
+
+        with patch.object(disk, "MAX_EMLX_SIZE", 1024):
+            result = sync_from_disk(sync_db, mail_dir)
+
+        assert (result.added, result.skipped) == (0, 1)
+        kind, reason = self._recorded(sync_db)["1.emlx"]
+        assert kind == "EmlxSkipped"
+        assert reason.startswith("larger than")
+
+    def test_record_clears_once_the_file_is_indexed(self, sync_db, tmp_path):
+        mail_dir, messages = self._messages(tmp_path)
+        path = messages / "1.emlx"
+        path.write_bytes(b"still being written")
+        sync_from_disk(sync_db, mail_dir)
+        assert set(self._recorded(sync_db)) == {"1.emlx"}
+
+        path.write_bytes(b"100\nSubject: Done\n\nBody")
+        result = sync_from_disk(sync_db, mail_dir, full=True)
+
+        assert result.added == 1
+        assert self._recorded(sync_db) == {}
+
+    def test_status_counts_skipped_apart_from_failed(self, tmp_path):
+        from apple_mail_mcp.index.manager import IndexManager
+
+        manager = IndexManager(db_path=tmp_path / "stats.db")
+        conn = manager._get_conn()
+        for path, kind in [
+            ("/a/1.emlx", "EmlxSkipped"),
+            ("/a/2.emlx", "EmlxSkipped"),
+            ("/a/3.emlx", "HeaderParseError"),
+        ]:
+            conn.execute(
+                "INSERT INTO failed_index_jobs "
+                "(emlx_path, account, mailbox, error_type, error_message) "
+                "VALUES (?, 'acc', 'INBOX', ?, 'm')",
+                (path, kind),
+            )
+        conn.commit()
+
+        with patch(
+            "apple_mail_mcp.index.disk.find_mail_directory",
+            side_effect=PermissionError("no access"),
+        ):
+            stats = manager.get_stats()
+
+        assert stats.skipped_files_count == 2
+        assert stats.failed_jobs_count == 1
+        manager.close()
+        IndexManager._instance = None

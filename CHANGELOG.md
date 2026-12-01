@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`apple-mail-mcp status` counts the files it did not index.** A message file over 25 MB, or a file ending in `.emlx` that is not a message, was passed over without a trace: absent from search and absent from every count. Each is now recorded with its reason, and `status` shows `Skipped: N file(s) not indexed`. `sync` reports how many it skipped, and the `index://status` resource has `skipped_files_count`. See [Troubleshooting](docs/troubleshooting.md#skipped-files-skipped-n-files-not-indexed).
+
 ### Fixed
 
 - **Nested mailboxes are indexed under their full path.** Every level of a mailbox hierarchy is its own `.mbox` directory, and both path parsers stopped at the first one, so every child collapsed onto its outermost parent: `Ablage/Nebenkosten` was indexed as `Ablage`, and Gmail's `[Gmail]/All Mail`, `[Gmail]/Spam` and `[Gmail]/Trash` all became one mailbox `[Gmail]` — on one reported store 47% of the corpus. `search(mailbox="Nebenkosten")` returned nothing rather than an error. The index now stores full paths (`[Gmail]/Spam`), and the file watcher derives them with the same parser as the disk sync. (#105)

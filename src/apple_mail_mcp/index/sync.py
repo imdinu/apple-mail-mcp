@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..config import get_index_max_emails
-from .disk import EmlxParseError
+from .disk import EmlxParseError, EmlxSkipped, skip_reason
 from .mailbox_resolver import GLOBAL_SYNC_ACCOUNT
 from .schema import (
     CLEAR_PARSE_FAILURE_SQL,
@@ -45,6 +45,9 @@ class SyncResult:
     deleted: int
     moved: int
     errors: int
+    # Files passed over as too large or not a message file. Recorded
+    # with their reason; shown as "Skipped" in `apple-mail-mcp status`.
+    skipped: int = 0
 
     @property
     def total_changes(self) -> int:
@@ -146,6 +149,21 @@ def sync_from_disk(
 # How long a directory's modification time must have been still before
 # a sync records it.
 _SETTLE_NS = 2_000_000_000
+
+
+def _record_skip(
+    conn: sqlite3.Connection, path: str, account: str, mailbox: str
+) -> int:
+    """Record why ``path`` was passed over; 1 if there was a reason.
+
+    A file that parses to nothing without raising used to leave no
+    trace, so it was neither indexed nor reported.
+    """
+    reason = skip_reason(Path(path))
+    if reason is None:
+        return 0
+    _record_parse_failure(conn, path, account, mailbox, EmlxSkipped(reason))
+    return 1
 
 
 def _dir_range(path: str) -> tuple[str, str]:
@@ -422,6 +440,7 @@ def _reconcile(
     deleted = 0
     moved = 0
     errors = 0
+    skipped = 0
     processed = 0
 
     mailbox_counts: dict[tuple[str, str], int] = {}
@@ -477,6 +496,9 @@ def _reconcile(
             errors += 1
             _record_parse_failure(conn, path, account, mailbox, e)
             parsed = None
+        else:
+            if parsed is None:
+                skipped += _record_skip(conn, path, account, mailbox)
 
         if parsed:
             attachments = parsed.attachments or []
@@ -570,6 +592,9 @@ def _reconcile(
             errors += 1
             _record_parse_failure(conn, new_path, account, mailbox, e)
             parsed = None
+        else:
+            if parsed is None:
+                skipped += _record_skip(conn, new_path, account, mailbox)
 
         try:
             if parsed:
@@ -682,4 +707,10 @@ def _reconcile(
         errors,
     )
 
-    return SyncResult(added=added, deleted=deleted, moved=moved, errors=errors)
+    return SyncResult(
+        added=added,
+        deleted=deleted,
+        moved=moved,
+        errors=errors,
+        skipped=skipped,
+    )

@@ -168,8 +168,23 @@ silently using degraded config.
   FROM failed_index_jobs
   ORDER BY last_seen DESC;
   ```
-- **Force a retry** by rebuilding the index: `apple-mail-mcp rebuild`. This re-parses every `.emlx` from disk; entries that succeed are removed from the DLQ.
+- **Force a retry** with `apple-mail-mcp sync --full`, which looks at every file again; entries that succeed are removed from the DLQ. A file is otherwise retried when its folder next changes.
 - **DLQ writes themselves failing** (logged at `ERROR` level with `"DLQ write failed"`): indicates a deeper problem — disk full or DB corruption. Check disk space and SQLite integrity (`PRAGMA integrity_check;`).
+
+## Skipped Files ("Skipped: N file(s) not indexed")
+
+**Symptom:** `apple-mail-mcp status` shows a `Skipped:` line, or the `index://status` MCP resource reports `skipped_files_count > 0`.
+
+**Cause:** The indexer passes over two kinds of file without treating them as errors: a message file larger than 25 MB, and a file that ends in `.emlx` but does not start with a byte count, so is not a message. Those messages are absent from search. Each is recorded with its reason:
+
+```sql
+-- ~/.apple-mail-mcp/index.db
+SELECT emlx_path, error_message
+FROM failed_index_jobs
+WHERE error_type = 'EmlxSkipped';
+```
+
+**Fix:** None is needed for a file that is not a message. A message over 25 MB stays out of the index; open it in Mail, or read it with `get_email()`, which does not go through the index.
 
 ## Mail.app Not Running
 
