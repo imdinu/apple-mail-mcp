@@ -1,0 +1,23 @@
+286
+From: Ana Pop <ana@example.com>
+To: Dan <dan@example.com>
+Date: Tue, 03 Mar 2026 10:15:00 +0200
+Message-ID: <1@example.com>
+Subject: preamble_and_epilogue
+Content-Type: multipart/mixed; boundary="BB"
+
+This is a preamble.
+--BB
+Content-Type: text/plain
+
+Real.
+--BB--
+This is an epilogue.
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>flags</key>
+	<integer>1</integer>
+</dict>
+</plist>

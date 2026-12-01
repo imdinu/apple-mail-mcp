@@ -1,0 +1,19 @@
+303
+From: Ana Pop <ana@example.com>
+To: Dan <dan@example.com>
+Date: Tue, 03 Mar 2026 10:15:00 +0200
+Message-ID: <1@example.com>
+Subject: html_quoted_printable
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<body><p>Caf=C3=A9 =E2=80=93 dash</p><p>soft =
+break</p></body>
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>flags</key>
+	<integer>1</integer>
+</dict>
+</plist>

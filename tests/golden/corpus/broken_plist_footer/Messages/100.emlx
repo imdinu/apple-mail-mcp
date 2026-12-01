@@ -1,0 +1,7 @@
+88
+From: Ana Pop <ana@example.com>
+To: Dan <dan@example.com>
+Subject: Broken footer
+
+Body.
+<?xml garbage

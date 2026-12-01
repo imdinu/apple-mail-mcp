@@ -1,0 +1,1094 @@
+[
+ {
+  "case": "plain_ascii",
+  "file": "plain_ascii/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Hello there",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_base64_utf8",
+  "file": "subject_base64_utf8/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Bună ziua 😀",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_q_latin1",
+  "file": "subject_q_latin1/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Café crème menu",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_split_words",
+  "file": "subject_split_words/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Îîtâî și ță done",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_split_multibyte",
+  "file": "subject_split_multibyte/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "✓✓",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_raw_utf8",
+  "file": "subject_raw_utf8/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Știri și ofertă",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_raw_latin1",
+  "file": "subject_raw_latin1/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Caf� cr�me",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_bad_encoded_word",
+  "file": "subject_bad_encoded_word/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "=?UTF-8?B?!!notbase64!!?= tail",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_unknown_charset",
+  "file": "subject_unknown_charset/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "=?x-nope?Q?abc=20def?=",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_folded",
+  "file": "subject_folded/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "A long subject\n\tthat continues\n here",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "subject_missing",
+  "file": "subject_missing/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "sender_encoded_name",
+  "file": "sender_encoded_name/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Name",
+   "sender": "Ștefan Ionescu <stefan@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "sender_quoted_name",
+  "file": "sender_quoted_name/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Quoted",
+   "sender": "\"Pop, Ana (Sales)\" <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "sender_bare_address",
+  "file": "sender_bare_address/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Bare",
+   "sender": "ana@example.com",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "sender_missing",
+  "file": "sender_missing/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "No sender",
+   "sender": "",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "crlf_line_endings",
+  "file": "crlf_line_endings/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "CRLF",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Line one.\r\nLine two.\r\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_from_received",
+  "file": "date_from_received/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Received wins",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-04T08:00:01-05:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_from_date_header",
+  "file": "date_from_date_header/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Date header",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_utc_zone_name",
+  "file": "date_utc_zone_name/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "GMT",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+00:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_minus_zero_zone",
+  "file": "date_minus_zero_zone/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Unknown zone",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_no_weekday_no_seconds",
+  "file": "date_no_weekday_no_seconds/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Short",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+05:30",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_with_comment",
+  "file": "date_with_comment/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Comment",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+01:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_unparseable_uses_plist",
+  "file": "date_unparseable_uses_plist/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Bad date",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T01:06:40+00:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_unparseable_no_plist",
+  "file": "date_unparseable_no_plist/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Raw date",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "sometime soon",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_missing_uses_plist_float",
+  "file": "date_missing_uses_plist_float/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "No date",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T01:06:40.250000+00:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_missing_everywhere",
+  "file": "date_missing_everywhere/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "None",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "date_received_unparseable_falls_to_date",
+  "file": "date_received_unparseable_falls_to_date/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Bad received",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_quoted_printable_latin1",
+  "file": "body_quoted_printable_latin1/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "QP",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Café crème is served.\nTrailing \n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_base64_utf8",
+  "file": "body_base64_utf8/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "B64",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Bună ziua, lume! 😀\nA doua linie.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_8bit_no_charset",
+  "file": "body_8bit_no_charset/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "8bit",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Știri fără charset.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_unknown_charset",
+  "file": "body_unknown_charset/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Odd",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Text în UTF-8.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_windows_1252",
+  "file": "body_windows_1252/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "1252",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Price: 5€ “quoted” – dash\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_koi8_r",
+  "file": "body_koi8_r/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "KOI8",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Привет, мир\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_iso_2022_jp",
+  "file": "body_iso_2022_jp/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "JP",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "こんにちは世界\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_gb2312",
+  "file": "body_gb2312/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "CN",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "你好世界\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_invalid_utf8",
+  "file": "body_invalid_utf8/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Bad",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "ok �� bad � end\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_empty",
+  "file": "body_empty/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Empty",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "body_whitespace_kept",
+  "file": "body_whitespace_kept/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Spaces",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "  Indented   text\n\n\n\nAfter   blank lines  \n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_simple",
+  "file": "html_simple/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_simple",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Title\nFirst\nbold\npara.\nSecond para & more <tag> é 😀",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_breaks_and_lists",
+  "file": "html_breaks_and_lists/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_breaks_and_lists",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Line one\nLine two\nLine three\nOne\nTwo\nBlock\ninline\ntext",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_table",
+  "file": "html_table/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_table",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "A1\nB1\nA2\nB2",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_whitespace",
+  "file": "html_whitespace/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_whitespace",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Spaced out text\n\nNext\n\nlines",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_no_body_tag",
+  "file": "html_no_body_tag/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_no_body_tag",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Just a\nfragment\nTwo",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_only_script",
+  "file": "html_only_script/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_only_script",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_comment_and_hidden",
+  "file": "html_comment_and_hidden/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_comment_and_hidden",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Seen\nHidden text\nNo script\nArea",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_links_and_images",
+  "file": "html_links_and_images/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_links_and_images",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Link text\n\nafter",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_unclosed_tags",
+  "file": "html_unclosed_tags/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_unclosed_tags",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "One\nTwo\nThree\nbold\nboth\nodd",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_quoted_printable",
+  "file": "html_quoted_printable/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_quoted_printable",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Café – dash\nsoft break",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_pre",
+  "file": "html_pre/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_pre",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "keep\n these\n\n lines",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "alternative_plain_wins",
+  "file": "alternative_plain_wins/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "alternative_plain_wins",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Plain version.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "alternative_html_only_payload",
+  "file": "alternative_html_only_payload/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "alternative_html_only_payload",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Only HTML.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "mixed_two_plain_parts",
+  "file": "mixed_two_plain_parts/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "mixed_two_plain_parts",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "First part.\nSecond part.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "mixed_attachment",
+  "file": "mixed_attachment/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "mixed_attachment",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "See attached.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": [
+    {
+     "filename": "logo.png",
+     "mime_type": "image/png",
+     "file_size": 158,
+     "content_id": null
+    },
+    {
+     "filename": "raport și anexă.pdf",
+     "mime_type": "application/pdf",
+     "file_size": 4321,
+     "content_id": null
+    }
+   ]
+  }
+ },
+ {
+  "case": "mixed_encoded_filename",
+  "file": "mixed_encoded_filename/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "mixed_encoded_filename",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Names.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": [
+    {
+     "filename": "=?UTF-8?B?ZmnImWllci5jc3Y=?=",
+     "mime_type": "text/csv",
+     "file_size": 7,
+     "content_id": null
+    },
+    {
+     "filename": "a very long file name.bin",
+     "mime_type": "application/octet-stream",
+     "file_size": 3,
+     "content_id": null
+    }
+   ]
+  }
+ },
+ {
+  "case": "related_inline_image",
+  "file": "related_inline_image/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "related_inline_image",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Logo:",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": [
+    {
+     "filename": "inline_logo_x.png",
+     "mime_type": "image/png",
+     "file_size": 158,
+     "content_id": "logo@x"
+    },
+    {
+     "filename": "inline_photo.jpg_x.jpg",
+     "mime_type": "image/jpeg",
+     "file_size": 158,
+     "content_id": "photo.jpg@x"
+    }
+   ]
+  }
+ },
+ {
+  "case": "nested_mixed_alternative",
+  "file": "nested_mixed_alternative/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "nested_mixed_alternative",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Inner plain.\nAttached text.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": [
+    {
+     "filename": "notes.txt",
+     "mime_type": "text/plain",
+     "file_size": 14,
+     "content_id": null
+    },
+    {
+     "filename": "",
+     "mime_type": "application/zip",
+     "file_size": 2,
+     "content_id": null
+    }
+   ]
+  }
+ },
+ {
+  "case": "nested_rfc822",
+  "file": "nested_rfc822/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "nested_rfc822",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Forwarding.\nInner body.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "missing_closing_boundary",
+  "file": "missing_closing_boundary/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "missing_closing_boundary",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "No end marker.\nStill parsed.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "preamble_and_epilogue",
+  "file": "preamble_and_epilogue/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "preamble_and_epilogue",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Real.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "boundary_never_appears",
+  "file": "boundary_never_appears/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "boundary_never_appears",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Just text with no boundary lines at all.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "html_part_attachment_disposition",
+  "file": "html_part_attachment_disposition/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "html_part_attachment_disposition",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "attached page",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": [
+    {
+     "filename": "page.html",
+     "mime_type": "text/html",
+     "file_size": 20,
+     "content_id": null
+    }
+   ]
+  }
+ },
+ {
+  "case": "crlf_multipart",
+  "file": "crlf_multipart/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "crlf_multipart",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "CRLF plain.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": []
+  }
+ },
+ {
+  "case": "no_byte_count_line",
+  "file": "no_byte_count_line/Messages/100.emlx",
+  "outcome": "none"
+ },
+ {
+  "case": "byte_count_not_a_number",
+  "file": "byte_count_not_a_number/Messages/100.emlx",
+  "outcome": "none"
+ },
+ {
+  "case": "byte_count_past_end",
+  "file": "byte_count_past_end/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Short",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": null,
+   "flagged": null,
+   "attachments": []
+  }
+ },
+ {
+  "case": "empty_file",
+  "file": "empty_file/Messages/100.emlx",
+  "outcome": "none"
+ },
+ {
+  "case": "no_plist_footer",
+  "file": "no_plist_footer/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "No footer",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": null,
+   "flagged": null,
+   "attachments": []
+  }
+ },
+ {
+  "case": "broken_plist_footer",
+  "file": "broken_plist_footer/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Broken footer",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "",
+   "read": null,
+   "flagged": null,
+   "attachments": []
+  }
+ },
+ {
+  "case": "flags_unread_flagged",
+  "file": "flags_unread_flagged/Messages/100.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 100,
+   "subject": "Flags",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body.\n",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": false,
+   "flagged": true,
+   "attachments": []
+  }
+ },
+ {
+  "case": "partial_external_attachments",
+  "file": "partial_external_attachments/Messages/200.partial.emlx",
+  "outcome": "row",
+  "row": {
+   "message_id": 200,
+   "subject": "Partial",
+   "sender": "Ana Pop <ana@example.com>",
+   "content": "Body of a partial.",
+   "date_received": "2026-03-03T10:15:00+02:00",
+   "read": true,
+   "flagged": false,
+   "attachments": [
+    {
+     "filename": "big.pdf",
+     "mime_type": "application/pdf",
+     "file_size": 1000,
+     "content_id": null
+    },
+    {
+     "filename": "renamed.png",
+     "mime_type": "image/png",
+     "file_size": 55,
+     "content_id": null
+    }
+   ]
+  }
+ }
+]

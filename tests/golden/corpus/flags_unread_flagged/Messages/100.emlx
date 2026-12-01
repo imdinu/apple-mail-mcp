@@ -1,0 +1,16 @@
+146
+From: Ana Pop <ana@example.com>
+To: Dan <dan@example.com>
+Date: Tue, 03 Mar 2026 10:15:00 +0200
+Message-ID: <1@example.com>
+Subject: Flags
+
+Body.
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>flags</key>
+	<integer>16</integer>
+</dict>
+</plist>

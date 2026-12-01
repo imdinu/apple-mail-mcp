@@ -1,0 +1,15 @@
+109
+From: Ana Pop <ana@example.com>
+To: Dan <dan@example.com>
+Date: 3 Mar 2026 10:15 +0530
+Subject: Short
+
+Body.
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>flags</key>
+	<integer>1</integer>
+</dict>
+</plist>

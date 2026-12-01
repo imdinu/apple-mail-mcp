@@ -1,0 +1,17 @@
+103
+From: Ana Pop <ana@example.com>
+To: Dan <dan@example.com>
+Date: sometime soon
+Subject: Bad date
+
+Body.
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>date-received</key>
+	<integer>1772500000</integer>
+	<key>flags</key>
+	<integer>1</integer>
+</dict>
+</plist>
