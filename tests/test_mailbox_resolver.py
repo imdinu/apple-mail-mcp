@@ -129,6 +129,48 @@ class TestResolveForSearch:
         assert resolve_for_search(conn, nfc) == [NFD_ARCHIV]
 
 
+class TestMailboxesKnownFromTheDiskWalk:
+    """A sync names every mailbox in ``sync_state`` before it stores
+    the first message, so a mailbox without rows is still itself."""
+
+    def _known(self, conn, account, mailbox):
+        conn.execute(
+            "INSERT INTO sync_state (account, mailbox) VALUES (?, ?)",
+            (account, mailbox),
+        )
+
+    def test_mailbox_without_rows_does_not_widen_to_its_children(self, conn):
+        conn.execute("DELETE FROM emails WHERE mailbox = 'INBOX'")
+        assert resolve_for_search(conn, "INBOX", account="acct-1") == [
+            "INBOX/Junk"
+        ]
+        self._known(conn, "acct-1", "INBOX")
+        assert resolve_for_search(conn, "INBOX", account="acct-1") == ["INBOX"]
+
+    def test_empty_mailbox_wins_over_a_nested_namesake(self, conn):
+        self._known(conn, "acct-1", "Nebenkosten")
+        assert resolve_for_search(conn, "nebenkosten") == ["Nebenkosten"]
+        assert resolve_for_identity(conn, "nebenkosten") == ["Nebenkosten"]
+
+    def test_known_mailboxes_respect_account_filters(self, conn):
+        self._known(conn, "acct-3", "Ablage")
+        assert resolve_for_search(conn, "Ablage", account="acct-1") == [
+            "Ablage/Nebenkosten",
+            "Ablage/Steuer/2025",
+        ]
+        assert resolve_for_search(
+            conn, "Ablage", account="acct-1", exclude_accounts=["acct-3"]
+        ) == ["Ablage/Nebenkosten", "Ablage/Steuer/2025"]
+        assert resolve_for_search(conn, "Ablage") == ["Ablage"]
+        assert resolve_for_search(
+            conn, "Ablage/Nebenkosten", exclude_accounts=["acct-3"]
+        ) == ["Ablage/Nebenkosten"]
+
+    def test_sync_timestamp_row_is_not_a_mailbox(self, conn):
+        self._known(conn, "_global", "_sync")
+        assert resolve_for_search(conn, "_sync") == []
+
+
 class TestResolveForIdentity:
     def test_exact(self, conn):
         assert resolve_for_identity(conn, "Ablage/Nebenkosten") == [

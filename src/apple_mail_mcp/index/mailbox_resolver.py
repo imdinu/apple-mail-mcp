@@ -31,13 +31,24 @@ import sqlite3
 import unicodedata
 from collections.abc import Iterable
 
+# sync_state row that records when the index last synced; not a mailbox.
+GLOBAL_SYNC_ACCOUNT = "_global"
+
 
 class AmbiguousMailboxError(ValueError):
     """A bare mailbox name matches the leaf of several stored paths."""
 
-    def __init__(self, value: str, candidates: list[str]) -> None:
+    def __init__(
+        self,
+        value: str,
+        candidates: list[str],
+        paths: list[str] | None = None,
+    ) -> None:
         self.value = value
         self.candidates = candidates
+        # Every stored spelling of every candidate, for a caller that
+        # can settle the choice with more than the name.
+        self.paths = paths if paths is not None else list(candidates)
         # JSON string literals: a quote or backslash in a folder name
         # stays escaped, so each option can be pasted back verbatim.
         options = ", ".join(f"mailbox={_quote(c)}" for c in candidates)
@@ -66,24 +77,38 @@ def _stored_mailboxes(
     account: str | None,
     exclude_accounts: Iterable[str] | None,
 ) -> dict[str, list[str]]:
-    """Map each normalized stored path to its raw stored spellings.
+    """Map each normalized mailbox path to its raw stored spellings.
 
     One normalized path can have several raw spellings, e.g. "INBOX"
     in one account and "Inbox" in another. All of them belong in the
     ``IN`` list, since the SQL compares raw values exactly.
+
+    Candidates are the mailboxes the last disk walk found
+    (``sync_state``) together with those that hold indexed rows. The
+    walk lists every mailbox before the first message of a sync is
+    stored, so a mailbox whose rows are still on their way is already
+    known by name: "INBOX" then resolves to itself and matches nothing
+    yet, where rows alone would let it fall through to "INBOX/Junk".
     """
     # DISTINCT over (account, mailbox) walks the covering index
     # idx_emails_account_mailbox; DISTINCT mailbox alone adds a temp
     # B-tree and takes twice as long (~19 vs ~10 ms at 79k rows).
-    sql = "SELECT DISTINCT account, mailbox FROM emails WHERE 1=1"
+    where = ""
     params: list = []
     if account:
-        sql += " AND account = ?"
+        where += " AND account = ?"
         params.append(account)
     excluded = list(exclude_accounts or ())
     if excluded:
-        sql += f" AND account NOT IN ({', '.join('?' for _ in excluded)})"
+        where += f" AND account NOT IN ({', '.join('?' for _ in excluded)})"
         params.extend(excluded)
+    sql = (
+        f"SELECT DISTINCT account, mailbox FROM emails WHERE 1=1{where} "
+        "UNION "
+        "SELECT account, mailbox FROM sync_state "
+        f"WHERE account != '{GLOBAL_SYNC_ACCOUNT}'{where}"
+    )
+    params = params + params
 
     by_key: dict[str, list[str]] = {}
     for _, raw in conn.execute(sql, params):
@@ -119,7 +144,8 @@ def _resolve(
     keys = [k for k in stored if k.rsplit("/", 1)[-1] == want]
     if len(keys) > 1 and not union_ambiguous:
         candidates = sorted(stored[k][0] for k in keys)
-        raise AmbiguousMailboxError(value, candidates)
+        paths = sorted(raw for k in keys for raw in stored[k])
+        raise AmbiguousMailboxError(value, candidates, paths)
     return sorted(raw for k in keys for raw in stored[k])
 
 

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from ..config import get_index_max_emails
 from .disk import EmlxParseError
+from .mailbox_resolver import GLOBAL_SYNC_ACCOUNT
 from .schema import (
     CLEAR_PARSE_FAILURE_SQL,
     INSERT_EMAIL_SQL,
@@ -215,6 +216,17 @@ def _reconcile(
     if batch:
         conn.executemany(INSERT_TEMP_SQL, batch)
         inserted += len(batch)
+
+    # Name every mailbox on disk before the first message is stored.
+    # The mailbox resolver reads these names, so a mailbox whose rows
+    # are still to come is known as itself in the meantime.
+    conn.execute(
+        """INSERT OR IGNORE INTO sync_state
+           (account, mailbox, last_sync, message_count)
+           SELECT DISTINCT account, mailbox, NULL, 0
+           FROM disk_inventory_temp"""
+    )
+    conn.commit()
 
     if progress_callback:
         progress_callback(inserted, None, "Computing diff...")
@@ -498,6 +510,22 @@ def _reconcile(
                VALUES (?, ?, ?, ?)""",
             ("_global", "_sync", now, 0),
         )
+
+    # Forget mailboxes that are gone from disk and hold no rows, so
+    # the resolver never offers a name that no longer exists.
+    conn.execute(
+        """DELETE FROM sync_state
+           WHERE account != ?
+             AND NOT EXISTS (
+                 SELECT 1 FROM disk_inventory_temp t
+                 WHERE t.account = sync_state.account
+                   AND t.mailbox = sync_state.mailbox)
+             AND NOT EXISTS (
+                 SELECT 1 FROM emails e
+                 WHERE e.account = sync_state.account
+                   AND e.mailbox = sync_state.mailbox)""",
+        (GLOBAL_SYNC_ACCOUNT,),
+    )
 
     # Free the temp table contents so a long-lived connection doesn't
     # keep the temp pages around between syncs.

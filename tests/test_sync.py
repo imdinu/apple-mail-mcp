@@ -217,6 +217,48 @@ class TestSyncFromDisk:
         cursor = sync_db.execute("SELECT COUNT(*) FROM emails")
         assert cursor.fetchone()[0] == 2
 
+    def test_sync_names_mailboxes_before_storing_messages(
+        self, sync_db: sqlite3.Connection, mail_dir: Path
+    ):
+        """While rows are still arriving, "INBOX" must already resolve
+        to itself and not to the child that happened to come first."""
+        from apple_mail_mcp.index import disk
+        from apple_mail_mcp.index.mailbox_resolver import resolve_for_search
+
+        self._create_emlx(mail_dir, "acc1", "INBOX", 1)
+        self._create_emlx(mail_dir, "acc1", "INBOX.mbox/Junk", 2)
+
+        seen: list[list[str]] = []
+        real_parse = disk.parse_emlx
+
+        def parse(path, *args, **kwargs):
+            seen.append(resolve_for_search(sync_db, "INBOX"))
+            return real_parse(path, *args, **kwargs)
+
+        with patch.object(disk, "parse_emlx", parse):
+            result = sync_from_disk(sync_db, mail_dir)
+
+        assert result.added == 2
+        assert seen == [["INBOX"], ["INBOX"]]
+
+    def test_sync_forgets_mailboxes_that_are_gone(
+        self, sync_db: sqlite3.Connection, mail_dir: Path
+    ):
+        gone = self._create_emlx(mail_dir, "acc1", "Old", 1)
+        self._create_emlx(mail_dir, "acc1", "INBOX", 2)
+        sync_from_disk(sync_db, mail_dir)
+        gone.unlink()
+
+        sync_from_disk(sync_db, mail_dir)
+
+        known = {
+            row[0]
+            for row in sync_db.execute(
+                "SELECT mailbox FROM sync_state WHERE account = 'acc1'"
+            )
+        }
+        assert known == {"INBOX"}
+
     def test_sync_detects_deleted_emails(
         self, sync_db: sqlite3.Connection, mail_dir: Path
     ):
@@ -305,8 +347,7 @@ class TestSyncFromDisk:
         assert row["emlx_path"] == str(new_path)
         assert row["attachment_count"] == 1
         names = [
-            r[0]
-            for r in sync_db.execute("SELECT filename FROM attachments")
+            r[0] for r in sync_db.execute("SELECT filename FROM attachments")
         ]
         assert names == ["new.pdf"]
         hits = sync_db.execute(
@@ -537,7 +578,8 @@ class TestSyncIsolatesHostileFiles:
 
         assert not sync_db.in_transaction
         assert sync_db.execute("SELECT COUNT(*) FROM emails").fetchone()[0] == 0
-        assert (
-            sync_db.execute("SELECT COUNT(*) FROM sync_state").fetchone()[0]
-            == 0
-        )
+        # The mailbox is known by name; nothing claims it was synced.
+        known = sync_db.execute(
+            "SELECT mailbox, last_sync, message_count FROM sync_state"
+        ).fetchall()
+        assert [tuple(row) for row in known] == [("INBOX", None, 0)]
