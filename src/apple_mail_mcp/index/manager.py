@@ -29,7 +29,11 @@ from ..config import (
     get_index_path,
     get_index_staleness_hours,
 )
-from .mailbox_resolver import resolve_exact, resolve_for_identity
+from .mailbox_resolver import (
+    AmbiguousMailboxError,
+    resolve_exact,
+    resolve_for_identity,
+)
 from .schema import (
     INSERT_EMAIL_SQL,
     init_database,
@@ -144,13 +148,19 @@ class IndexManager:
         account: str | None,
         column: str = "mailbox",
         exclude_accounts: Iterable[str] | None = None,
+        message_id: int | None = None,
     ) -> tuple[str, list[str]]:
         """WHERE fragment pinning ``column`` to the stored path(s) of
         ``mailbox``, resolved with identity semantics (exact → leaf,
         never a subtree — see :mod:`.mailbox_resolver`).
 
+        A leaf that several mailboxes share is settled by
+        ``message_id`` where one is given: the name is ambiguous only
+        if that message sits in more than one of them.
+
         Raises:
-            AmbiguousMailboxError: ``mailbox`` is a leaf of several paths.
+            AmbiguousMailboxError: ``mailbox`` is a leaf of several
+                paths and ``message_id`` does not single one out.
         """
         # Resolve exclusions on first use rather than trusting the
         # cache: an index-passive server never runs build/sync/watcher,
@@ -166,12 +176,43 @@ class IndexManager:
         # them too: a failed lazy resolution above degrades to "nothing
         # excluded" and must not be the only line of defense.
         excluded.update(exclude_accounts or ())
-        paths = resolve_for_identity(
-            conn, mailbox, account=account, exclude_accounts=excluded
-        )
+        try:
+            paths = resolve_for_identity(
+                conn, mailbox, account=account, exclude_accounts=excluded
+            )
+        except AmbiguousMailboxError as ambiguous:
+            if message_id is None:
+                raise
+            paths = self._mailboxes_holding(
+                conn, message_id, ambiguous.paths, account, excluded
+            )
+            if len(paths) > 1:
+                raise AmbiguousMailboxError(mailbox, paths) from None
         # An empty "IN ()" is false in SQLite: unknown → no rows.
         placeholders = ", ".join("?" for _ in paths)
         return f"{column} IN ({placeholders})", paths
+
+    @staticmethod
+    def _mailboxes_holding(
+        conn: sqlite3.Connection,
+        message_id: int,
+        candidates: list[str],
+        account: str | None,
+        excluded: set[str],
+    ) -> list[str]:
+        """Which of ``candidates`` hold a row for ``message_id``."""
+        sql = (
+            "SELECT DISTINCT mailbox FROM emails WHERE message_id = ? "
+            f"AND mailbox IN ({', '.join('?' for _ in candidates)})"
+        )
+        params: list = [message_id, *candidates]
+        if account:
+            sql += " AND account = ?"
+            params.append(account)
+        if excluded:
+            sql += f" AND account NOT IN ({', '.join('?' for _ in excluded)})"
+            params.extend(sorted(excluded))
+        return sorted(row[0] for row in conn.execute(sql, params))
 
     @classmethod
     def get_instance(cls) -> IndexManager:
@@ -412,7 +453,9 @@ class IndexManager:
         # Clear existing data for rebuild
         conn.execute("DELETE FROM attachments")
         conn.execute("DELETE FROM emails")
-        conn.execute("DELETE FROM sync_state")
+        # sync_state stays: it names the mailboxes for the resolver
+        # while the rows are away. The loop below overwrites each
+        # entry, and the next sync drops the ones that are gone.
 
         # Disable triggers during bulk insert for performance
         conn.execute("DROP TRIGGER IF EXISTS emails_ai")
@@ -801,7 +844,11 @@ class IndexManager:
             params.append(account)
         if mailbox:
             clause, paths = self._mailbox_clause(
-                conn, mailbox, account, exclude_accounts=exclude_accounts
+                conn,
+                mailbox,
+                account,
+                exclude_accounts=exclude_accounts,
+                message_id=message_id,
             )
             where.append(clause)
             params.extend(paths)
@@ -846,7 +893,11 @@ class IndexManager:
             params.append(account)
         if mailbox:
             clause, paths = self._mailbox_clause(
-                conn, mailbox, account, exclude_accounts=exclude_accounts
+                conn,
+                mailbox,
+                account,
+                exclude_accounts=exclude_accounts,
+                message_id=message_id,
             )
             where.append(clause)
             params.extend(paths)
@@ -904,7 +955,11 @@ class IndexManager:
             params.append(account)
         if mailbox:
             clause, paths = self._mailbox_clause(
-                conn, mailbox, account, exclude_accounts=exclude_accounts
+                conn,
+                mailbox,
+                account,
+                exclude_accounts=exclude_accounts,
+                message_id=message_id,
             )
             where.append(clause)
             params.extend(paths)
@@ -1040,6 +1095,7 @@ class IndexManager:
                 account,
                 column="e.mailbox",
                 exclude_accounts=exclude_accounts,
+                message_id=message_id,
             )
             where.append(clause)
             params.extend(paths)

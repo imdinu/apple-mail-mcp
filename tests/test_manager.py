@@ -1176,6 +1176,37 @@ class TestIdentityMailboxResolution:
             manager.find_email_path(42, mailbox="Ablage")
         assert conn.execute("SELECT COUNT(*) FROM emails").fetchone()[0] == 2
 
+    def test_message_id_settles_a_shared_leaf(self, temp_db_path):
+        """Two mailboxes share the leaf, one holds the message: the
+        ID picks it, and a delete removes that row alone."""
+        manager, conn = self._manager(
+            temp_db_path, [(42, "Old/Archive"), (7, "Clients/Archive")]
+        )
+        assert manager.find_email_location(42, mailbox="Archive") == (
+            "uuid-1",
+            "Old/Archive",
+        )
+        assert str(manager.find_email_path(7, mailbox="archive")) == (
+            "/Clients/Archive/7.emlx"
+        )
+        assert manager.get_email_attachments(42, mailbox="Archive") is None
+        assert manager.delete_email(42, mailbox="Archive") == 1
+        left = [r[0] for r in conn.execute("SELECT mailbox FROM emails")]
+        assert left == ["Clients/Archive"]
+
+    def test_shared_leaf_error_names_only_the_holders(self, temp_db_path):
+        from apple_mail_mcp.index.mailbox_resolver import (
+            AmbiguousMailboxError,
+        )
+
+        manager, _ = self._manager(
+            temp_db_path,
+            [(42, "Old/Archive"), (42, "Clients/Archive"), (7, "New/Archive")],
+        )
+        with pytest.raises(AmbiguousMailboxError) as exc:
+            manager.find_email_location(42, mailbox="Archive")
+        assert exc.value.candidates == ["Clients/Archive", "Old/Archive"]
+
     def test_attachments_by_leaf(self, temp_db_path):
         manager, conn = self._manager(
             temp_db_path, [(42, "Ablage/Nebenkosten")]
@@ -1240,8 +1271,10 @@ class TestIdentityMailboxResolution:
             return_value={"hidden"},
         ):
             with pytest.raises(AmbiguousMailboxError) as exc:
-                manager.find_email_path(999, mailbox="Archive")
+                manager.find_email_path(1, mailbox="Archive")
             assert "Secret" not in str(exc.value)
+            # A message none of them hold is simply not found.
+            assert manager.find_email_path(999, mailbox="Archive") is None
             # With one visible candidate left, the leaf is unambiguous.
             conn.execute("DELETE FROM emails WHERE mailbox = 'Other/Archive'")
             conn.commit()

@@ -2369,18 +2369,16 @@ class TestAmbiguityHidesExcludedAccounts:
         # Lazy manager-side resolution finds nothing (e.g. JXA failed).
         manager._exclusions_resolved = True
         conn = manager._get_conn()
-        for i, (acct, mbox) in enumerate(
-            [
-                ("visible-id", "Public/Archive"),
-                ("visible-id", "Other/Archive"),
-                ("hidden-id", "Secret Acquisition/Archive"),
-            ],
-            start=1,
-        ):
+        # The same message ID in all three: the ID cannot settle it.
+        for acct, mbox in [
+            ("visible-id", "Public/Archive"),
+            ("visible-id", "Other/Archive"),
+            ("hidden-id", "Secret Acquisition/Archive"),
+        ]:
             conn.execute(
                 "INSERT INTO emails (message_id, account, mailbox) "
-                "VALUES (?, ?, ?)",
-                (i, acct, mbox),
+                "VALUES (999, ?, ?)",
+                (acct, mbox),
             )
         conn.commit()
         account_map = AccountMap()
