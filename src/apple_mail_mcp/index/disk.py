@@ -360,7 +360,9 @@ def find_mail_directory() -> Path:
     except PermissionError as e:
         raise PermissionError(
             f"Cannot access {mail_dir}\n"
-            "Grant Full Disk Access to Terminal:\n"
+            "Grant Full Disk Access to the app that runs this "
+            "process — the terminal for a command you typed, the MCP "
+            "client for a server it started:\n"
             "  System Settings → Privacy & Security → "
             "Full Disk Access"
         ) from e

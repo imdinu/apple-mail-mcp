@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A message ID settles a folder name that several mailboxes share.** `get_email(42, mailbox="Archive")` finds the message when only one `Archive` holds it, and raises the ambiguity error, naming those mailboxes alone, when more than one does.
 - **An index from before schema v2, or one without a version row, upgrades.** It failed on every start with `duplicate column name`.
 - **The file watcher keys messages correctly when the Mail store sits below a directory named like `V2`.**
+- **The permission error names the app that needs Full Disk Access.** It said "Grant Full Disk Access to Terminal" even when an MCP client had started the server; it now says to grant it to the app that runs the process. `index` and `sync` say "the terminal app you are using" where they said Terminal. (#124)
 - **Non-ASCII mailbox names match as typed.** macOS stores mailbox names decomposed (NFD) while callers type them composed (NFC), so a byte-exact compare missed names like `Gelöschte Objekte` or `Çöp kutusu`. The resolver and the `get_emails()` fast path normalize both sides. (#120)
 - **A subject or sender folded over several lines is stored as one line.** The line breaks of the fold used to stay in the indexed text.
 - **Attachment names written as encoded words are decoded.** `filename="=?UTF-8?B?…?="` is listed, searched and retrieved by its readable name.

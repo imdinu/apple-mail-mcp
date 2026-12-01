@@ -434,7 +434,7 @@ def index(
     Reads .emlx files directly from ~/Library/Mail/V10/ for fast indexing.
     This is much faster than fetching via JXA (~30x faster).
 
-    IMPORTANT: Requires Full Disk Access permission for Terminal.
+    IMPORTANT: Requires Full Disk Access for the terminal app you run it in.
     Grant access in System Settings → Privacy & Security → Full Disk Access.
     """
     from .index import IndexManager
@@ -494,8 +494,12 @@ def index(
                 "  2. Privacy & Security → Full Disk Access",
                 file=sys.stderr,
             )
-            print("  3. Add and enable Terminal.app", file=sys.stderr)
-            print("  4. Restart terminal and try again", file=sys.stderr)
+            print(
+                "  3. Add and enable the terminal app you are using "
+                "(Terminal, iTerm, …)",
+                file=sys.stderr,
+            )
+            print("  4. Restart it and try again", file=sys.stderr)
             sys.exit(1)
 
         except FileNotFoundError as e:
@@ -530,7 +534,7 @@ def cli_sync(
     since the last sync. `--full` lists all of them, which also retries
     files that could not be indexed before.
 
-    IMPORTANT: Requires Full Disk Access permission for Terminal.
+    IMPORTANT: Requires Full Disk Access for the terminal app you run it in.
     Grant access in System Settings → Privacy & Security → Full Disk Access.
     """
     from .index import IndexManager
