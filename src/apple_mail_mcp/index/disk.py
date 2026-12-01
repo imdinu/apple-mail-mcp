@@ -59,6 +59,10 @@ _cached_mail_dir: Path | None = None
 # Charsets that mean "raw bytes, no declared encoding".
 _UNKNOWN_CHARSETS = ("unknown-8bit", "unknown", "")
 
+# A header folded over several lines: a line break followed by the
+# whitespace that marks the continuation. It reads as one space.
+_FOLD = re.compile(r"\r?\n[ \t]+")
+
 # RFC 2047 encoded word: =?charset?encoding?text?=
 _ENCODED_WORD = re.compile(r"=\?([^?\s]+)\?([bBqQ])\?([^?]*)\?=")
 
@@ -174,7 +178,8 @@ def _header_text(value: object) -> str:
 def _decode_header_text(raw: object) -> str:
     """Decode a mail header into display text.
 
-    Pure-ASCII text goes through the stdlib RFC 2047 decoder. Text that
+    A header folded over several lines is joined into one. Pure-ASCII
+    text goes through the stdlib RFC 2047 decoder. Text that
     carries non-ASCII characters outside an encoded word (raw 8-bit
     bytes in the header) is decoded as UTF-8 and scanned for encoded
     words afterwards, because the stdlib decoder escapes that text.
@@ -183,6 +188,7 @@ def _decode_header_text(raw: object) -> str:
         text = raw.decode("utf-8", errors="replace")
     else:
         text = _header_text(raw)
+    text = _FOLD.sub(" ", text)
     if text.isascii():
         return str(make_header(decode_header(text)))
     return _decode_encoded_words(text)
@@ -557,12 +563,13 @@ def _extract_body_text(msg: email.message.Message) -> str:
     Extract plain text body from email message.
 
     Handles multipart messages, preferring text/plain over text/html.
+    A text part sent as an attachment is a file, not part of the body.
     """
     if msg.is_multipart():
         text_parts = []
         for part in msg.walk():
             content_type = part.get_content_type()
-            if content_type == "text/plain":
+            if content_type == "text/plain" and not _is_attachment(part):
                 payload = _decoded_payload(part)
                 if payload:
                     charset = part.get_content_charset() or "utf-8"
@@ -578,7 +585,7 @@ def _extract_body_text(msg: email.message.Message) -> str:
         # Fallback to HTML if no plain text
         for part in msg.walk():
             content_type = part.get_content_type()
-            if content_type == "text/html":
+            if content_type == "text/html" and not _is_attachment(part):
                 payload = _decoded_payload(part)
                 if payload:
                     charset = part.get_content_charset() or "utf-8"
@@ -602,12 +609,38 @@ def _extract_body_text(msg: email.message.Message) -> str:
         return ""
 
 
+# Elements that start and end on their own line. Text inside any
+# other element runs on with the text around it.
+_BLOCK_TAGS = (
+    "address", "article", "aside", "blockquote", "br", "caption", "dd",
+    "details", "div", "dl", "dt", "fieldset", "figcaption", "figure",
+    "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
+    "li", "main", "nav", "noscript", "ol", "option", "p", "pre", "section",
+    "summary", "table", "tbody", "td", "textarea", "tfoot", "th", "thead",
+    "tr", "ul",
+)  # fmt: skip
+
+# Stands for a line break while the text is being assembled, so that
+# breaks between blocks can be told apart from the line breaks in the
+# HTML source, which are ordinary whitespace.
+_BREAK = "\ue000"
+
+_HTML_SPACE = re.compile(r"[ \t\n\r\f\v]+")
+_HTML_BREAKS = re.compile(rf" ?{_BREAK}[ {_BREAK}]*")
+
+
 def _strip_html(html: str) -> str:
     """
-    Robust HTML to text conversion.
+    HTML to text conversion.
 
-    Uses selectolax (lexbor C parser) for ~5x faster stripping than
-    BeautifulSoup on realistic email HTML. Falls back to BeautifulSoup
+    The text of the document body, without ``script`` and ``style``.
+    Each block element (paragraph, list item, table cell, ``br`` and
+    the like) is a line of its own; inline elements such as ``b`` or
+    ``a`` run on with the text around them. Runs of whitespace become
+    one space, as a browser shows them, except that line breaks inside
+    ``pre`` are kept.
+
+    Uses selectolax (lexbor C parser), falling back to BeautifulSoup
     if selectolax raises — this path also covers environments where the
     selectolax C extension didn't install. A real HTML parser (vs.
     regex) is required to prevent XSS-style bypass via malformed HTML
@@ -623,7 +656,21 @@ def _strip_html(html: str) -> str:
         for tag in tree.css("script, style"):
             tag.decompose()
         body = tree.body
-        text = body.text(separator="\n", strip=True) if body else ""
+        if body is None:
+            text = ""
+        else:
+            for pre in body.css("pre"):
+                for node in list(pre.traverse(include_text=True)):
+                    inner = node.text_content or ""
+                    if node.tag == "-text" and "\n" in inner:
+                        node.replace_with(inner.replace("\n", _BREAK))
+            for node in body.css(", ".join(_BLOCK_TAGS)):
+                if node.tag == "br":
+                    node.replace_with(_BREAK)
+                else:
+                    node.insert_before(_BREAK)
+                    node.insert_after(_BREAK)
+            text = body.text(separator="", strip=False)
     except Exception:
         text = None
 
@@ -639,16 +686,46 @@ def _strip_html(html: str) -> str:
                 soup = BeautifulSoup(html, "html.parser")
             for element in soup(["script", "style"]):
                 element.decompose()
-            text = soup.get_text(separator="\n", strip=True)
+            for pre in soup("pre"):
+                for string in pre.find_all(string=True):
+                    if "\n" in string:
+                        string.replace_with(string.replace("\n", _BREAK))
+            for element in soup(list(_BLOCK_TAGS)):
+                if element.name == "br":
+                    element.replace_with(_BREAK)
+                else:
+                    element.insert_before(_BREAK)
+                    element.insert_after(_BREAK)
+            text = soup.get_text()
         except Exception:
             # Both parsers failed — return empty string so a single bad
             # email doesn't crash the scan.
             return ""
 
-    # Common post-processing: collapse runs of whitespace.
-    text = re.sub(r"\n\s*\n", "\n\n", text)
-    text = re.sub(r" +", " ", text)
+    text = _HTML_SPACE.sub(" ", text)
+    text = _HTML_BREAKS.sub("\n", text)
     return text.strip()
+
+
+def _part_filename(part: email.message.Message) -> str:
+    """The file name a MIME part declares, or "" when it has none.
+
+    A name written as an RFC 2047 encoded word
+    (``filename="=?UTF-8?B?...?="``) is decoded. That form is not
+    standard for a parameter, but mail clients send it.
+    """
+    name = part.get_filename() or ""
+    if "=?" in name:
+        try:
+            return _decode_header_text(name)
+        except (UnicodeDecodeError, LookupError, HeaderParseError):
+            pass
+    return name
+
+
+def _is_attachment(part: email.message.Message) -> bool:
+    """Whether a part is marked as an attachment by its sender."""
+    return "attachment" in str(part.get("Content-Disposition") or "").lower()
 
 
 def _estimate_attachment_size(part: email.message.Message) -> int:
@@ -879,7 +956,7 @@ def _extract_attachments(
             # Strip angle brackets: <cid123> → cid123
             content_id = content_id.strip("<>")
 
-        filename = part.get_filename() or ""
+        filename = _part_filename(part)
         if not filename:
             if "attachment" not in disposition.lower() and not content_id:
                 continue
@@ -985,7 +1062,7 @@ def get_attachment_content(
             if cid:
                 cid = cid.strip("<>")
 
-            fname = part.get_filename() or ""
+            fname = _part_filename(part)
             if not fname:
                 if "attachment" not in disp.lower() and not cid:
                     continue

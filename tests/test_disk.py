@@ -334,6 +334,43 @@ class TestStripHtml:
         assert "Para 1" in result
         assert "Para 2" in result
 
+    def test_blocks_are_lines_and_inline_text_runs_on(self):
+        html = "<p>First <b>bold</b> word</p><p>un<i>believ</i>able</p>"
+        assert _strip_html(html) == "First bold word\nunbelievable"
+
+    def test_br_list_items_and_table_cells_break_lines(self):
+        html = (
+            "one<br>two<ul><li>a</li><li>b</li></ul>"
+            "<table><tr><td>x</td><td>y</td></tr></table>"
+        )
+        assert _strip_html(html) == "one\ntwo\na\nb\nx\ny"
+
+    def test_source_whitespace_becomes_one_space(self):
+        html = "<p>  spaced \n\n  out\ttext </p>\n\n<p>next</p>"
+        assert _strip_html(html) == "spaced out text\nnext"
+
+    def test_pre_keeps_its_line_breaks(self):
+        html = "<pre>line one\n  line two\n\nline three</pre>"
+        assert _strip_html(html) == "line one\nline two\nline three"
+
+    def test_fallback_parser_gives_the_same_text(self, monkeypatch):
+        import builtins
+
+        html = (
+            "<div>First <b>bold</b></div>one<br>two"
+            "<pre>a\nb</pre><script>x()</script><p>end</p>"
+        )
+        fast = _strip_html(html)
+        real_import = builtins.__import__
+
+        def no_selectolax(name, *args, **kwargs):
+            if name.startswith("selectolax"):
+                raise ImportError(name)
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", no_selectolax)
+        assert _strip_html(html) == fast == "First bold\none\ntwo\na\nb\nend"
+
     def test_decodes_html_entities(self):
         html = "&lt;tag&gt; &amp; &quot;quotes&quot;"
         result = _strip_html(html)
