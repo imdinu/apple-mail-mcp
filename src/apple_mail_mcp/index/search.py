@@ -165,14 +165,19 @@ def add_account_mailbox_filter(
     Raises:
         AmbiguousMailboxError: ``mailbox`` is a leaf of several paths.
     """
-    if (mailbox or exclude_mailboxes) and conn is None:
-        raise TypeError("mailbox filters need conn to resolve against")
+    if mailbox or exclude_mailboxes:
+        if conn is None:
+            raise TypeError("mailbox filters need conn to resolve against")
+        resolve_conn = conn
     if account:
         sql += f" AND {table_alias}.account = ?"
         params.append(account)
     if mailbox:
         paths = resolve_for_search(
-            conn, mailbox, account=account, exclude_accounts=exclude_accounts
+            resolve_conn,
+            mailbox,
+            account=account,
+            exclude_accounts=exclude_accounts,
         )
         # No match leaves an empty "IN ()", which SQLite evaluates to
         # false: an unknown mailbox still matches nothing.
@@ -181,7 +186,7 @@ def add_account_mailbox_filter(
         params.extend(paths)
     if exclude_mailboxes:
         clause, clause_params = exclusion_clause(
-            conn, f"{table_alias}.mailbox", exclude_mailboxes
+            resolve_conn, f"{table_alias}.mailbox", exclude_mailboxes
         )
         sql += f" AND {clause}"
         params.extend(clause_params)
