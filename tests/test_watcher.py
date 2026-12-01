@@ -201,15 +201,12 @@ class TestPathParsing:
     def test_handles_nested_mbox(self, tmp_path: Path):
         """Gmail-style [Gmail].mbox/All Mail.mbox paths keep the leaf.
 
-        This previously asserted '[Gmail]', describing the non-greedy
-        regex's first-boundary behaviour rather than a Gmail decision:
-        the nested-mailbox change (#48) predates it and never mentions
-        Gmail. #102/#103 later established, verified against a live
-        account, that Gmail keeps messages in '[Gmail]/All Mail' — and
-        envelope_direct._resolve_mailbox_rowids matches a stored path by
-        its full value *or* its last segment, so the leaf name is what
-        makes 'All Mail' addressable. Collapsing to '[Gmail]' throws it
-        away and merges every Gmail mailbox into one.
+        Gmail keeps messages in '[Gmail]/All Mail' (#102, #103,
+        verified against a live account), and
+        envelope_direct._resolve_mailbox_rowids matches a stored path
+        by its full value or its last segment, so the leaf name is what
+        makes 'All Mail' addressable. '[Gmail]' alone would merge every
+        Gmail mailbox into one.
         """
         db_path = tmp_path / "w.db"
         conn = create_connection(str(db_path))
@@ -286,6 +283,23 @@ class TestMboxPerLevelPaths:
         conn.commit()
         conn.close()
         return IndexWatcher(db_path)._parse_path(Path(raw))
+
+    def test_store_below_a_directory_named_like_the_version(
+        self, tmp_path: Path
+    ):
+        """A store under /Volumes/V2/… has two "/V<digits>/" parts. The
+        watched directory, not the first of them, is where accounts
+        start, or the row key differs from the disk sync's."""
+        mail_dir = tmp_path / "V2" / "Library" / "Mail" / "V10"
+        emlx = mail_dir / "acc" / "INBOX.mbox" / "Data" / "Messages" / "5.emlx"
+        db_path = tmp_path / "w.db"
+        conn = create_connection(str(db_path))
+        conn.executescript(get_schema_sql())
+        conn.close()
+        watcher = IndexWatcher(db_path)
+        watcher._mail_dir = mail_dir
+
+        assert watcher._parse_path(emlx) == ("acc", "INBOX", 5)
 
     def test_child_keeps_parent_and_leaf(self, tmp_path: Path):
         # A store UUID sits between the leaf .mbox and Data/.

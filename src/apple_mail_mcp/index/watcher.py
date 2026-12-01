@@ -260,6 +260,15 @@ class IndexWatcher:
         # which paths the watcher handles. Account is the UUID (more
         # reliable than trying to map names).
         mail_dir = Path(str(path)[: match.start(1) - 1])
+        # The pattern takes the leftmost "/V<digits>/", which is a
+        # parent directory when the store sits below one that looks
+        # the same (/Volumes/V2/…/Mail/V10). The watched directory is
+        # the store, whatever lies above it.
+        if self._mail_dir is not None:
+            for root in (self._mail_dir, self._mail_dir.resolve()):
+                if path.is_relative_to(root):
+                    mail_dir = root
+                    break
         account_name, mailbox_name = _infer_account_mailbox(path, mail_dir)
 
         return account_name, mailbox_name, message_id

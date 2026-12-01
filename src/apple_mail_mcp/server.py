@@ -994,7 +994,7 @@ async def get_email(
     # Stale-entry detection: if find_email_path returns a path but the file
     # is gone (deleted/moved between syncs), capture the (account, mailbox)
     # for cleanup outside the broad except block.
-    stale_index_entry: tuple[str | None, str | None] | None = None
+    stale_index_entry: tuple[str | None, str | None, set[str]] | None = None
     try:
         manager = _get_index_manager()
         if manager.has_index():
@@ -1057,7 +1057,7 @@ async def get_email(
                         }
                         return _enrich_attachments(result)
                 else:
-                    stale_index_entry = (idx_acct, mailbox)
+                    stale_index_entry = (idx_acct, mailbox, excluded_uuids)
     except (_AccountHiddenError, AmbiguousMailboxError):
         # Ambiguous mailbox: a caller error with a copyable fix — the
         # JXA cascade below could only hide it behind a full scan.
@@ -1074,11 +1074,16 @@ async def get_email(
     # would also fail (the message is gone from Mail.app), with Strategy 3
     # eating its full timeout before doing so.
     if stale_index_entry is not None:
-        stale_acct, stale_mb = stale_index_entry
+        stale_acct, stale_mb, stale_excluded = stale_index_entry
         try:
             manager = _get_index_manager()
+            # The same exclusions the lookup used: a name the lookup
+            # resolved must resolve the same way for the cleanup.
             deleted = manager.delete_email(
-                message_id, account=stale_acct, mailbox=stale_mb
+                message_id,
+                account=stale_acct,
+                mailbox=stale_mb,
+                exclude_accounts=stale_excluded,
             )
             logger.info(
                 "Cleaned %d stale index entry/entries for message %s",

@@ -41,6 +41,8 @@ from email.utils import getaddresses
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .mailbox_resolver import excludes_mailbox, normalize_mailbox
+
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
@@ -1211,25 +1213,29 @@ def scan_emlx_files(
 
         exclude_mailboxes = get_index_exclude_mailboxes()
 
+    # Excluded names follow the resolver's rule (a name, or anything
+    # below it, at any depth), so "Drafts" also leaves out
+    # "[Gmail]/Drafts" — the same mailboxes a search would hide.
+    wants = [normalize_mailbox(name) for name in exclude_mailboxes]
+    # One answer per mailbox directory, not per file.
+    excluded_dirs: dict[Path, bool] = {}
+
     # .emlx files are in: account-uuid/mailbox.mbox/Data/x/y/Messages/
     for emlx_path in mail_dir.rglob("*.emlx"):
-        if exclude_mailboxes or exclude_account_uuids:
+        if exclude_account_uuids:
             parts = emlx_path.relative_to(mail_dir).parts
             # parts[0] is the account UUID directory.
-            if (
-                exclude_account_uuids
-                and parts
-                and parts[0] in exclude_account_uuids
-            ):
+            if parts and parts[0] in exclude_account_uuids:
                 continue
-            # parts[1] is the "<mailbox>.mbox" directory.
-            if exclude_mailboxes and len(parts) > 1:
-                mbox_dir = parts[1]
-                mbox_name = (
-                    mbox_dir[:-5] if mbox_dir.endswith(".mbox") else mbox_dir
-                )
-                if mbox_name in exclude_mailboxes:
-                    continue
+        if wants:
+            parent = emlx_path.parent
+            excluded = excluded_dirs.get(parent)
+            if excluded is None:
+                _, mailbox = _infer_account_mailbox(emlx_path, mail_dir)
+                excluded = excludes_mailbox(normalize_mailbox(mailbox), wants)
+                excluded_dirs[parent] = excluded
+            if excluded:
+                continue
 
         yield emlx_path
 

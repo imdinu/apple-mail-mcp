@@ -1234,7 +1234,7 @@ class TestIdentityMailboxResolution:
         )
 
     def test_case_insensitive_exact(self, temp_db_path):
-        """Previously compared byte-exactly while search used LOWER()."""
+        """Identity lookups ignore case, as search does."""
         manager, _ = self._manager(temp_db_path, [(42, "INBOX")])
         assert manager.find_email_location(42, mailbox="Inbox") == (
             "uuid-1",

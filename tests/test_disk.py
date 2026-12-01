@@ -435,6 +435,26 @@ class TestScanExcludesDrafts:
         assert len(files) == 1
         assert "INBOX" in str(files[0])
 
+    def test_scan_excludes_nested_mailbox_by_name(self, tmp_path: Path):
+        """An excluded name covers that mailbox at any depth and what
+        lies below it, in any case, like the query-time exclusion."""
+        from apple_mail_mcp.index.disk import scan_emlx_files
+
+        mail_dir = tmp_path / "V10"
+        kept = ["INBOX.mbox", "Archive.mbox/Drafts 2024.mbox"]
+        dropped = [
+            "[Gmail].mbox/Drafts.mbox",
+            "drafts.mbox/Old.mbox",
+            "INBOX.mbox/Drafts.mbox",
+        ]
+        for i, mbox in enumerate(kept + dropped):
+            messages = mail_dir / "acc" / mbox / "Data" / "Messages"
+            messages.mkdir(parents=True)
+            (messages / f"{i}.emlx").write_bytes(b"test")
+
+        files = scan_emlx_files(mail_dir, exclude_mailboxes={"Drafts"})
+        assert sorted(f.name for f in files) == ["0.emlx", "1.emlx"]
+
     def test_scan_no_exclusion(self, tmp_path: Path):
         from apple_mail_mcp.index.disk import scan_emlx_files
 

@@ -557,6 +557,7 @@ def count_matches(
     query: str,
     account: str | None = None,
     mailbox: str | None = None,
+    exclude_accounts: list[str] | None = None,
 ) -> int:
     """
     Count total matches for a query without returning results.
@@ -568,6 +569,8 @@ def count_matches(
         query: Search query
         account: Optional account filter
         mailbox: Optional mailbox filter
+        exclude_accounts: Account UUIDs left out of the count and of
+            mailbox resolution, as in :func:`search_fts`
 
     Returns:
         Total number of matching emails
@@ -587,7 +590,14 @@ def count_matches(
     """
 
     params: list = [safe_query]
-    sql = add_account_mailbox_filter(sql, params, account, mailbox, conn=conn)
+    sql = add_account_mailbox_filter(
+        sql,
+        params,
+        account,
+        mailbox,
+        exclude_accounts=exclude_accounts,
+        conn=conn,
+    )
 
     try:
         cursor = conn.execute(sql, params)

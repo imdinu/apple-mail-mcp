@@ -704,7 +704,10 @@ class TestGetEmail:
 
         # The stale entry was cleaned up with the resolved account UUID
         mock_mgr.return_value.delete_email.assert_called_once_with(
-            42, account="uuid-1", mailbox="INBOX"
+            42,
+            account="uuid-1",
+            mailbox="INBOX",
+            exclude_accounts=acct_map.names_to_uuids.return_value,
         )
         # JXA cascade was skipped — no point trying strategies that will
         # all fail on a deleted message
