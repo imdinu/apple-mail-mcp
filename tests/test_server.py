@@ -566,7 +566,7 @@ class TestGetEmail:
         acct_map.ensure_loaded.assert_not_awaited()
         acct_map.name_to_uuid.assert_not_called()
         mock_mgr.return_value.find_email_path.assert_called_once_with(
-            42, account=None, mailbox=None
+            42, account=None, mailbox=None, exclude_accounts=set()
         )
         mock_exec.assert_not_called()
 
@@ -600,7 +600,7 @@ class TestGetEmail:
 
         acct_map.ensure_loaded.assert_awaited_once()
         mock_mgr.return_value.find_email_path.assert_called_once_with(
-            42, account="UUID-WORK", mailbox=None
+            42, account="UUID-WORK", mailbox=None, exclude_accounts=set()
         )
 
     @pytest.mark.asyncio
