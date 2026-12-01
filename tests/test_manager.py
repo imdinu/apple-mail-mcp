@@ -1085,6 +1085,93 @@ class TestSyncBlockedReason:
         assert manager.last_sync_blocked is None
 
 
+class TestUpgradeBelongsToTheSync:
+    """The schema upgrade clears the index. Only a sync that can read
+    the Mail store fills it again, so only that sync may run it."""
+
+    def teardown_method(self):
+        IndexManager._instance = None
+
+    @pytest.fixture(autouse=True)
+    def _no_configured_exclusions(self):
+        with patch(
+            "apple_mail_mcp.index.accounts.resolve_excluded_account_uuids",
+            return_value=set(),
+        ):
+            yield
+
+    @pytest.fixture
+    def v5_index(self, temp_db_path) -> Path:
+        from apple_mail_mcp.index.schema import init_database
+
+        conn = init_database(temp_db_path)
+        conn.execute("UPDATE schema_version SET version = 5")
+        conn.execute(
+            "INSERT INTO emails (message_id, account, mailbox, subject) "
+            "VALUES (1, 'acc', 'INBOX', 'Indexed before the upgrade')"
+        )
+        conn.commit()
+        conn.close()
+        return temp_db_path
+
+    def _state(self, manager) -> tuple[int, int]:
+        conn = manager._get_conn()
+        rows = conn.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
+        version = conn.execute("SELECT version FROM schema_version").fetchone()
+        return rows, version[0]
+
+    def test_reading_leaves_an_older_index_as_it_is(self, v5_index):
+        manager = IndexManager(db_path=v5_index)
+        manager.index_writer = False
+
+        assert manager.find_email_location(1) == ("acc", "INBOX")
+        assert manager.is_empty() is False
+        assert self._state(manager) == (1, 5)
+
+    @patch("apple_mail_mcp.index.disk.find_mail_directory")
+    def test_sync_without_access_leaves_the_index_as_it_is(
+        self, mock_find, v5_index
+    ):
+        mock_find.side_effect = PermissionError("Cannot access")
+        manager = IndexManager(db_path=v5_index)
+
+        assert manager.sync_updates() == 0
+        assert manager.last_sync_blocked == "permission"
+        assert self._state(manager) == (1, 5)
+
+    @patch("apple_mail_mcp.index.disk.find_mail_directory")
+    def test_sync_with_access_upgrades_and_refills(
+        self, mock_find, v5_index, tmp_path
+    ):
+        from apple_mail_mcp.index.schema import SCHEMA_VERSION
+
+        mail_dir = tmp_path / "Mail" / "V10"
+        messages = mail_dir / "acc" / "INBOX.mbox" / "Sub.mbox" / "Data"
+        messages.mkdir(parents=True)
+        (messages / "7.emlx").write_bytes(
+            b"100\nFrom: a@b.c\nSubject: Nested\n\nBody text"
+        )
+        mock_find.return_value = mail_dir
+        manager = IndexManager(db_path=v5_index)
+
+        assert manager.sync_updates() == 1
+        assert self._state(manager) == (1, SCHEMA_VERSION)
+        assert manager.find_email_location(7) == ("acc", "INBOX/Sub")
+        assert manager.find_email_location(1) is None
+
+    @patch("apple_mail_mcp.index.disk.find_mail_directory")
+    def test_build_upgrades(self, mock_find, v5_index, tmp_path):
+        from apple_mail_mcp.index.schema import SCHEMA_VERSION
+
+        mail_dir = tmp_path / "Mail" / "V10"
+        mail_dir.mkdir(parents=True)
+        mock_find.return_value = mail_dir
+        manager = IndexManager(db_path=v5_index)
+
+        manager.build_from_disk()
+        assert self._state(manager) == (0, SCHEMA_VERSION)
+
+
 class TestIdentityMailboxResolution:
     """manager.py lookups resolve the mailbox hint with identity
     semantics: exact → unambiguous leaf, never a subtree (#107)."""

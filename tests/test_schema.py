@@ -16,6 +16,7 @@ from apple_mail_mcp.index.schema import (
     email_to_row,
     init_database,
     insert_attachments,
+    migrate_database,
     optimize_fts_index,
     rebuild_fts_index,
     repair_fts_index,
@@ -357,8 +358,8 @@ class TestFtsOperations:
         optimize_fts_index(populated_db)
 
 
-class TestMigrationV3ToV4:
-    """Tests for v3→v4 schema migration (attachment support)."""
+class TestUpgradeFromV3:
+    """A v3 index (no attachment support) upgrades to the current schema."""
 
     @pytest.fixture
     def v3_db(self):
@@ -434,8 +435,9 @@ class TestMigrationV3ToV4:
         assert cursor.fetchone()[0] == SCHEMA_VERSION
 
 
-class TestMigrationV4ToV5:
-    """Tests for v4→v5 schema migration (failed_index_jobs DLQ, #58)."""
+class TestUpgradeFromV4:
+    """A v4 index (no failed_index_jobs table, #58) upgrades to the
+    current schema."""
 
     @pytest.fixture
     def v4_db(self):
@@ -505,9 +507,9 @@ class TestMigrationV4ToV5:
         )
         assert cursor.fetchone() is not None
 
-    def test_migration_keeps_emails_table(self, v4_db):
-        # The v5 step leaves rows alone; the chain continues into v6,
-        # which clears them for a full-path re-index (#105).
+    def test_migration_clears_rows_for_reindex(self, v4_db):
+        # Rows from any older schema carry collapsed mailbox names and
+        # are cleared for a full-path re-index (#105).
         _run_migrations(v4_db, 4, SCHEMA_VERSION)
 
         cursor = v4_db.execute("SELECT COUNT(*) FROM emails")
@@ -551,6 +553,43 @@ class TestMigrationV5ToV6:
 
     def _count(self, conn, table: str) -> int:
         return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    def test_opening_without_migrate_leaves_the_index_alone(
+        self, v5_db_path: Path
+    ):
+        """A process that will not refill the index must not clear it."""
+        conn = init_database(v5_db_path, migrate=False)
+
+        assert self._count(conn, "emails") == 1
+        assert self._count(conn, "attachments") == 1
+        version = conn.execute("SELECT version FROM schema_version").fetchone()
+        assert version[0] == 5
+        conn.close()
+
+    def test_migrate_database_upgrades_an_open_index(self, v5_db_path: Path):
+        conn = init_database(v5_db_path, migrate=False)
+
+        assert migrate_database(conn) is True
+        assert self._count(conn, "emails") == 0
+        version = conn.execute("SELECT version FROM schema_version").fetchone()
+        assert version[0] == SCHEMA_VERSION
+        assert migrate_database(conn) is False
+        conn.close()
+
+    def test_index_without_a_version_row_upgrades(self, v5_db_path: Path):
+        """An empty schema_version table reads as version 0; the
+        upgrade must still end at the current version, every start."""
+        conn = init_database(v5_db_path, migrate=False)
+        conn.execute("DELETE FROM schema_version")
+        conn.commit()
+        conn.close()
+
+        for _ in range(2):
+            conn = init_database(v5_db_path)
+            rows = conn.execute("SELECT version FROM schema_version").fetchall()
+            assert [r[0] for r in rows] == [SCHEMA_VERSION]
+            assert self._count(conn, "emails") == 0
+            conn.close()
 
     def test_opening_v5_index_clears_indexed_rows(self, v5_db_path: Path):
         conn = init_database(v5_db_path)

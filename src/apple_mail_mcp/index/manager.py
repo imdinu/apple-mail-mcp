@@ -38,6 +38,7 @@ from .schema import (
     INSERT_EMAIL_SQL,
     init_database,
     insert_attachments,
+    migrate_database,
     optimize_fts_index,
     rebuild_fts_index,
     repair_fts_index,
@@ -244,7 +245,10 @@ class IndexManager:
         """Get or create the database connection (thread-safe)."""
         with self._conn_lock:
             if self._conn is None:
-                self._conn = init_database(self._db_path)
+                # Opening never upgrades: the upgrade clears the
+                # index, so it belongs to the process that is about to
+                # refill it (see sync_updates and build_from_disk).
+                self._conn = init_database(self._db_path, migrate=False)
             return self._conn
 
     def close(self) -> None:
@@ -443,6 +447,7 @@ class IndexManager:
         exclude_account_uuids = self._resolve_exclusions()
 
         conn = self._get_conn()
+        migrate_database(conn)
         max_per_mailbox = get_index_max_emails()
 
         # Track counts per mailbox to enforce limits
@@ -663,6 +668,10 @@ class IndexManager:
 
         self.last_sync_blocked = None
         exclude_account_uuids = self._resolve_exclusions()
+
+        # The Mail store is readable, so this sync can refill what an
+        # upgrade clears. Nothing earlier, and no other process, may.
+        migrate_database(self._get_conn())
 
         result = sync_from_disk(
             self._get_conn(),
