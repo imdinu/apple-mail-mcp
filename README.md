@@ -3,7 +3,7 @@
 <!-- mcp-name: io.github.imdinu/apple-mail-mcp -->
 
 <p align="center">
-  <img src="docs/assets/social-card.svg" alt="Apple Mail MCP — Full-coverage FTS5 body search" width="720">
+  <img src="docs/assets/header.jpg" alt="Apple Mail MCP: full-text search across every message" width="720">
 </p>
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)

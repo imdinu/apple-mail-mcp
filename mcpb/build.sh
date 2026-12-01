@@ -1,8 +1,9 @@
 #!/bin/bash
 # Build the Claude Desktop bundle (.mcpb) into dist/.
 #
-# The bundle is deliberately tiny: manifest.json plus the launcher
-# script from plugin/start.sh, which runs the released PyPI package.
+# The bundle is deliberately tiny: manifest.json, its icon and the
+# launcher script from plugin/start.sh, which runs the released PyPI
+# package.
 # No source code is vendored — the bundle and `pipx install` always
 # serve identical code.
 set -e
@@ -19,6 +20,7 @@ rm -rf "${BUILD_DIR}"
 mkdir -p "${BUILD_DIR}" "${DIST_DIR}"
 
 cp "${SCRIPT_DIR}/manifest.json" "${BUILD_DIR}/"
+cp "${SCRIPT_DIR}/icon.png" "${BUILD_DIR}/"
 cp "${REPO_DIR}/plugin/start.sh" "${BUILD_DIR}/"
 chmod +x "${BUILD_DIR}/start.sh"
 

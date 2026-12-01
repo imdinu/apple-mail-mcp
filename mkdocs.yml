@@ -32,6 +32,8 @@ theme:
     - search.highlight
     - content.code.copy
   custom_dir: overrides
+  logo: assets/logo.png
+  favicon: assets/favicon.png
   icon:
     repo: fontawesome/brands/github
 

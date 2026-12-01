@@ -13,6 +13,7 @@
     "url": "https://github.com/imdinu/apple-mail-mcp.git"
   },
   "documentation": "https://imdinu.github.io/apple-mail-mcp/",
+  "icon": "icon.png",
   "compatibility": {
     "platforms": ["darwin"]
   },
