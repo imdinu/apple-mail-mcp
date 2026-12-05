@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -100,6 +101,26 @@ def _sanitize_bare_token(token: str) -> str:
         return safe_core + "*" if has_wildcard else safe_core
 
     return token
+
+
+def _quote_dangling_operators(parts: list[str]) -> list[str]:
+    """Turn boolean operators that have no operand into plain words.
+
+    FTS5 operators are binary: a query that starts or ends with one
+    (``"NOT spam"``, ``"budget OR"``), or that has two in a row, is a
+    syntax error. Such an operator is quoted so it is searched as an
+    ordinary word instead of failing the whole query.
+    """
+    out: list[str] = []
+    last = len(parts) - 1
+    for i, part in enumerate(parts):
+        if part in _FTS5_OPERATORS and (
+            i == 0 or i == last or parts[i - 1] in _FTS5_OPERATORS
+        ):
+            out.append(f'"{part}"')
+        else:
+            out.append(part)
+    return out
 
 
 def _escape_all_special(query: str) -> str:
@@ -250,7 +271,7 @@ def sanitize_fts_query(query: str) -> str:
             if cleaned:
                 sanitized_parts.append(cleaned)
 
-    return " ".join(sanitized_parts)
+    return " ".join(_quote_dangling_operators(sanitized_parts))
 
 
 def _extract_snippet(content: str, max_length: int = 150) -> str:
@@ -681,6 +702,12 @@ def search_attachments(
     ]
 
 
+def _fold_accents(text: str) -> str:
+    """Lowercase and strip diacritics ("Réunion" -> "reunion")."""
+    decomposed = unicodedata.normalize("NFD", text.lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
 def detect_matched_columns(query: str, result: Any) -> str:
     """Detect which columns the query matched in.
 
@@ -697,14 +724,16 @@ def detect_matched_columns(query: str, result: Any) -> str:
     Returns:
         Comma-separated list like ``"subject, body"``
     """
-    terms = re.findall(r"[a-zA-Z0-9]+", query.lower())
+    # Whole words, accents folded, as the unicode61 tokenizer does:
+    # "réunion" is one term, not "r" + "union".
+    terms = re.findall(r"[^\W_]+", _fold_accents(query))
     if not terms:
         return "body"
 
     matched = []
 
-    subject_lower = (result.subject or "").lower()
-    sender_lower = (result.sender or "").lower()
+    subject_lower = _fold_accents(result.subject or "")
+    sender_lower = _fold_accents(result.sender or "")
 
     if any(t in subject_lower for t in terms):
         matched.append("subject")
