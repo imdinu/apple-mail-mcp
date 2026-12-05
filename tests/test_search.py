@@ -441,6 +441,55 @@ class TestDetectMatchedColumns:
 
         assert detect_matched_columns("!!!", result) == "body"
 
+    def test_accented_query_is_one_term(self):
+        """ "réunion" must not match "Union" through the fragment "union"."""
+        from unittest.mock import MagicMock
+
+        result = MagicMock()
+        result.subject = "Union des artistes"
+        result.sender = "info@example.com"
+
+        assert detect_matched_columns("réunion", result) == "body"
+
+    def test_accents_are_folded_like_the_index(self):
+        from unittest.mock import MagicMock
+
+        result = MagicMock()
+        result.subject = "Réunion demain"
+        result.sender = "Hélène <h@example.com>"
+
+        assert "subject" in detect_matched_columns("reunion", result)
+        assert "sender" in detect_matched_columns("hélène", result)
+
+
+class TestDanglingOperators:
+    """A boolean operator without an operand must not fail the query."""
+
+    def test_trailing_operator_is_quoted(self):
+        assert sanitize_fts_query("budget OR") == 'budget "OR"'
+
+    def test_leading_operator_is_quoted(self):
+        assert sanitize_fts_query("NOT budget") == '"NOT" budget'
+
+    def test_doubled_operator_is_quoted(self):
+        assert sanitize_fts_query("budget OR OR project") == (
+            'budget OR "OR" project'
+        )
+
+    def test_valid_operators_untouched(self):
+        assert sanitize_fts_query("budget OR project") == "budget OR project"
+        assert sanitize_fts_query("budget NOT project") == (
+            "budget NOT project"
+        )
+
+    @pytest.mark.parametrize(
+        "query", ["budget OR", "NOT budget", "AND", "budget AND NOT"]
+    )
+    def test_search_does_not_raise(self, fts_db, query):
+        search_fts(fts_db, query)
+        search_fts_highlight(fts_db, query)
+        count_matches(fts_db, query)
+
 
 class TestMailboxCaseInsensitive:
     """Tests for case-insensitive mailbox filtering (#67)."""
@@ -596,6 +645,7 @@ class TestSearchFtsHighlight:
         page = search_fts_highlight(fts_db, "budget", limit=1, offset=1)
         assert len(page) == 1
         assert "**" in page[0].subject or "**" in page[0].content_snippet
+
 
 @pytest.fixture
 def nested_db():

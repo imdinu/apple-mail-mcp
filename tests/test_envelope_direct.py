@@ -452,3 +452,37 @@ class TestGmailLabelMembership:
         )
         # Message 3 is Sent Mail only and must be excluded.
         assert {r.message_id for r in rows} == {1, 2, 4}
+
+
+class TestTodayFilter:
+    def test_today_means_since_local_midnight(self, fake_envelope):
+        """ "today" starts at local midnight, not 24 hours ago."""
+        from datetime import datetime
+
+        midnight = (
+            datetime.now()
+            .astimezone()
+            .replace(hour=0, minute=0, second=0, microsecond=0)
+            .timestamp()
+        )
+        conn = sqlite3.connect(fake_envelope)
+        conn.execute(
+            "INSERT INTO messages VALUES (10, 1000, 1, 1, ?, 1, 0, 0, 0)",
+            (int(midnight) + 1,),
+        )
+        # Late last night: inside a rolling 24 h window, but not today.
+        conn.execute(
+            "INSERT INTO messages VALUES (11, 1100, 1, 1, ?, 1, 0, 0, 0)",
+            (int(midnight) - 60,),
+        )
+        conn.commit()
+        conn.close()
+
+        rows = fetch_recent_messages(
+            fake_envelope,
+            account_uuid=None,
+            mailbox_name=None,
+            filter_kind="today",
+            limit=10,
+        )
+        assert [r.message_id for r in rows] == [10]

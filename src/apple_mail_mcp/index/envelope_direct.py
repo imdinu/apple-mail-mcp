@@ -174,6 +174,12 @@ def _resolve_mailbox_rowids(
     return rowids
 
 
+def _local_midnight_ts(now: datetime | None = None) -> float:
+    """Unix timestamp of today's midnight in the local timezone."""
+    now = now or datetime.now().astimezone()
+    return now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
 def fetch_recent_messages(
     envelope_path: Path,
     *,
@@ -269,13 +275,17 @@ def _fetch_recent_messages(
         where_clauses.append("m.read = 0")
     elif filter_kind == "flagged":
         where_clauses.append("m.flagged = 1")
-    elif filter_kind in ("today", "last_7_days", "this_week"):
+    elif filter_kind == "today":
+        # Since local midnight, like MailCore.today() on the JXA path
+        # (not a rolling 24 hours). date_received is Unix epoch.
+        where_clauses.append("m.date_received >= ?")
+        params.append(_local_midnight_ts())
+    elif filter_kind in ("last_7_days", "this_week"):
         # date_received is Unix epoch (see _unix_ts_to_iso); compare
         # against a Unix-epoch threshold of "now - delta".
         now_ts = datetime.now(tz=UTC).timestamp()
-        delta_seconds = 86400 if filter_kind == "today" else 7 * 86400
         where_clauses.append("m.date_received >= ?")
-        params.append(now_ts - delta_seconds)
+        params.append(now_ts - 7 * 86400)
     # "all": no extra clause
 
     where_sql = " AND ".join(where_clauses)
